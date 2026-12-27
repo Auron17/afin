@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { View } from 'react-native';
-import { returnUrl, type Session } from '@/sync/telegram';
+import { loadKey } from '@/sync/session';
+import { linkCode, returnUrl, type Session } from '@/sync/telegram';
 import { Button } from '@/ui/controls';
 import { ProfilePhoto } from '@/ui/profile-photo';
+import { InlineError } from '@/ui/states';
 import { colors } from '@/ui/theme';
 import { Txt } from '@/ui/txt';
 
@@ -14,6 +17,17 @@ interface LinkPhoneScreenProps {
 
 /** Mini App: telefondagi Afin "Telegram bilan ulash" deb ochganda birinchi chiqadi. */
 export function LinkPhoneScreen({ session, nonce, onOpen, onDone }: LinkPhoneScreenProps) {
+  const [state, setState] = useState<'idle' | 'pending' | 'failed'>('idle');
+  const link = (): void => {
+    setState('pending');
+    loadKey(session).then(
+      (key) => {
+        onOpen(returnUrl(nonce, linkCode(session, key)));
+        onDone();
+      },
+      () => setState('failed'),
+    );
+  };
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: 'center', padding: 24, gap: 12 }}>
       <View style={{ alignItems: 'center', gap: 10, marginBottom: 20 }}>
@@ -23,13 +37,8 @@ export function LinkPhoneScreen({ session, nonce, onOpen, onDone }: LinkPhoneScr
           {`Yozuvlar ${session.user.name} hisobiga bogʻlanadi va ikkala joyda bir xil boʻladi.`}
         </Txt>
       </View>
-      <Button
-        title="Ulash"
-        onPress={() => {
-          onOpen(returnUrl(nonce, session));
-          onDone();
-        }}
-      />
+      <InlineError message={state === 'failed' ? 'Ulab boʻlmadi. Internetni tekshirib, qayta bosing.' : null} />
+      <Button title="Ulash" pending={state === 'pending'} onPress={link} />
       <Button title="Hozir emas" variant="plain" onPress={onDone} />
     </View>
   );

@@ -3,7 +3,7 @@ import { Linking, View } from 'react-native';
 import { useAction } from '@/hooks/use-action';
 import { useNav } from '@/navigation/types';
 import { useSync, type SyncState } from '@/sync/provider';
-import { isMiniApp } from '@/sync/session';
+import { isMiniApp, loadKey } from '@/sync/session';
 import { linkCode, type Session } from '@/sync/telegram';
 import { copyText } from '@/ui/copy-text';
 import { ConfirmDelete } from '@/ui/confirm-delete';
@@ -23,6 +23,7 @@ const clock = (date: Date): string => `${String(date.getHours()).padStart(2, '0'
 function statusText({ status, lastAt }: SyncState): string {
   if (status === 'offline') return 'Internet yoʻq';
   if (status === 'expired') return 'Ulanish eskirgan';
+  if (status === 'locked') return 'Kalit topilmadi';
   return lastAt ? `Bugun ${clock(lastAt)}` : 'Tekshirilmoqda';
 }
 
@@ -32,8 +33,8 @@ function PhoneLink({ session }: { session: Session }) {
     <View style={{ gap: 8, marginTop: 22 }}>
       <Txt size={20} weight="700" heading style={{ paddingHorizontal: 4 }}>Telefondagi Afin</Txt>
       <Footnote>iPhone’dagi Afin’da Profil → “Telegram bilan ulash”ni bosing. Ishlamasa, kodni nusxalab, oʻsha yerga qoʻying.</Footnote>
-      <Button title={copied ? 'Nusxalandi' : 'Ulash kodini nusxalash'} variant="soft" onPress={() => void copyText(linkCode(session)).then(setCopied)} />
-      {copied === false ? <InlineError message="Nusxalab boʻlmadi. Telegram’ni yangilab koʻring." /> : null}
+      <Button title={copied ? 'Nusxalandi' : 'Ulash kodini nusxalash'} variant="soft" onPress={() => void loadKey(session).then((key) => copyText(linkCode(session, key))).then(setCopied, () => setCopied(false))} />
+      {copied === false ? <InlineError message="Nusxalab boʻlmadi. Internetni tekshirib, qayta urinib koʻring." /> : null}
       <Footnote>Kodni hech kimga yubormang: u bilan yozuvlaringizni koʻrish mumkin.</Footnote>
     </View>
   );
@@ -50,13 +51,15 @@ function Linked({ session, state }: { session: Session; state: SyncState }) {
         {user.username ? <Txt size={15} color={colors.secondary}>@{user.username}</Txt> : null}
       </View>
       <Group>
-        <Row title="Tenglashtirish" value={statusText(state)} height={52} valueColor={state.status === 'expired' ? colors.red : colors.secondary} accessory="forward" onPress={state.sync} />
+        <Row title="Tenglashtirish" value={statusText(state)} height={52} valueColor={state.status === 'expired' || state.status === 'locked' ? colors.red : colors.secondary} accessory="forward" onPress={state.sync} />
       </Group>
       <View style={{ marginTop: 8 }}>
         <Footnote>
           {state.status === 'expired'
             ? isMiniApp ? 'Mini App’ni yopib, botdan qayta oching.' : 'Hisobdan uzib, botdan olingan yangi kod bilan qayta ulang. Yozuvlar oʻchmaydi.'
-            : 'Internet boʻlmasa ham yozavering, ulanganda oʻzi yuboriladi.'}
+            : state.status === 'locked'
+            ? isMiniApp ? 'Telegram’ni yangilab, Mini App’ni qayta oching. Yozuvlaringiz shu qurilmada turibdi.' : 'Hisobdan uzib, Telegram bilan qayta ulang. Yozuvlar oʻchmaydi.'
+            : 'Internet boʻlmasa ham yozavering, ulanganda oʻzi yuboriladi. Serverda yozuvlar shifrlangan, ularni faqat siz ocha olasiz.'}
         </Footnote>
       </View>
       {isMiniApp ? <PhoneLink session={session} /> : (
@@ -68,7 +71,7 @@ function Linked({ session, state }: { session: Session; state: SyncState }) {
   );
 }
 
-function NotLinked({ link, askLink, linking, linkError }: SyncState) {
+function NotLinked({ link, askLink, linking, linkError, wasLinked }: SyncState) {
   const [code, setCode] = useState('');
   const [byCode, setByCode] = useState(false);
   const { run, pending, error, clearError } = useAction();
@@ -78,14 +81,16 @@ function NotLinked({ link, askLink, linking, linkError }: SyncState) {
         <Logo size={84} />
         <Txt size={24} weight="700" align="center" heading>Telegram bilan ulang</Txt>
         <Txt size={15} color={colors.secondary} align="center" style={{ lineHeight: 21 }}>
-          Yozuvlaringiz botda ham ochiladi. Telefon almashsa, qayta ulab, hammasini qaytarasiz.
+          {wasLinked
+            ? 'Yozuvlaringiz shu telefonda joyida turibdi. Tenglashtirish davom etishi uchun bir marta qayta ulang.'
+            : 'Yozuvlaringiz botda ham ochiladi. Telefon almashsa, qayta ulab, hammasini qaytarasiz.'}
         </Txt>
       </View>
       <View style={{ gap: 12 }}>
         <Button title="Telegram bilan ulash" pending={linking || (pending && !byCode)} onPress={() => run(askLink)} />
         <InlineError message={linkError ?? error} />
         <Footnote>Telegram ochiladi, “Ulash”ni bossangiz, shu yerga qaytasiz.</Footnote>
-        <Footnote>Ulansangiz, yozuvlar Telegram serverida ham saqlanadi. Ulamasangiz, ular faqat shu telefonda qoladi.</Footnote>
+        <Footnote>Ulansangiz, yozuvlar shifrlanib, Telegram serverida ham saqlanadi. Ularni faqat siz ocha olasiz.</Footnote>
         {byCode ? (
           <>
             <Group>

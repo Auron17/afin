@@ -132,19 +132,20 @@ describe('ikki qurilmani tenglashtirish', () => {
 
 describe('telefonni ulash kodi', () => {
   const initData = `user=${encodeURIComponent(JSON.stringify({ id: 7, first_name: 'Ali', last_name: 'Valiyev', photo_url: 'https://t.me/a.svg' }))}&auth_date=1&hash=x`;
+  const key = '0123456789abcdef'.repeat(4);
   it('Mini App bergan kod telefonda oʻsha hisobni ochadi', () => {
     const session = readSession(initData);
     expect(session?.user).toEqual({ id: 7, name: 'Ali Valiyev', username: null, photoUrl: 'https://t.me/a.svg' });
-    expect(session && readLinkCode(` ${linkCode(session)}\n`)).toEqual(session);
+    expect(session && readLinkCode(` ${linkCode(session, key)}\n`)).toEqual({ session, key });
   });
   it('bosib ulash: Mini App havolasi ilovada oʻsha hisobni ochadi', () => {
     const session = readSession(initData);
     if (!session) throw new Error('session');
-    const page = returnUrl('0123456789abcdef0123456789abcdef', session);
+    const page = returnUrl('0123456789abcdef0123456789abcdef', linkCode(session, key));
     const answer = readReturnUrl(`afin://ulash?${page.split('#')[1]}`);
     expect(answer?.nonce).toBe('0123456789abcdef0123456789abcdef');
-    expect(readLinkCode(answer?.code ?? '')).toEqual(session);
+    expect(readLinkCode(answer?.code ?? '')).toEqual({ session, key });
   });
   it.each(['afin://ulash', 'afin://ulash?k=1', 'afin://boshqa?k=1&c=2', 'afin://ulash?k=%&c=%', 'https://x.uz/ulash?k=1&c=2'])('begona havola: %s', (url) => expect(readReturnUrl(url)).toBeNull());
-  it.each(['', 'salom', 'AFIN1.', 'AFIN1.xxx', `AFIN1.${btoa('user=%7B%7D&hash=x')}`])('notoʻgʻri kod: %s', (code) => expect(readLinkCode(code)).toBeNull());
+  it.each(['', 'salom', 'AFIN2.', 'AFIN2.xxx', `AFIN1.${btoa(initData)}`, `AFIN2.${btoa(initData)}`, `AFIN2.${btoa(`${key}.user=%7B%7D&hash=x`)}`])('notoʻgʻri kod: %s', (code) => expect(readLinkCode(code)).toBeNull());
 });

@@ -6,7 +6,7 @@ export default async function (message) {
   const chat_id = message.chat.id;
   const text = message.text ?? '';
   // Ulash kodi parolga o'xshaydi: adashib chatga tashlansa, o'chiriladi
-  if (/AFIN1\./.test(text)) {
+  if (/AFIN\d\./.test(text)) {
     await api.deleteMessage({ chat_id, message_id: message.message_id }).catch(() => undefined);
     await api.sendMessage({ chat_id, ...link });
     return;

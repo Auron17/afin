@@ -1,19 +1,32 @@
 import { randomUUID } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
-import { readSession, type Session } from './telegram';
+import { readSession, WrongKey, type Session } from './telegram';
 
 const KEY = 'afin-telegram';
+const CIPHER_KEY = 'afin-kalit';
+const PRIVATE = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
-/** Telefon ilovasi: belgi Mini App'dan bir marta olinadi va Keychain'da turadi. */
+/** Telefon ilovasi: belgi va shifr kaliti Mini App'dan bir marta olinadi va Keychain'da turadi. Kalitsiz (eski) ulanish qayta ulanadi. */
 export async function loadSession(): Promise<Session | null> {
-  const saved = await SecureStore.getItemAsync(KEY);
-  return saved ? readSession(saved) : null;
+  const [saved, key] = [await SecureStore.getItemAsync(KEY), await SecureStore.getItemAsync(CIPHER_KEY)];
+  return saved && key ? readSession(saved) : null;
 }
 
-export const saveSession = (session: Session): Promise<void> =>
-  SecureStore.setItemAsync(KEY, session.initData, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+export async function loadKey(_session: Session): Promise<string> {
+  const key = await SecureStore.getItemAsync(CIPHER_KEY);
+  if (!key) throw new WrongKey();
+  return key;
+}
 
-export const clearSession = (): Promise<void> => SecureStore.deleteItemAsync(KEY);
+export async function saveSession(session: Session, key: string): Promise<void> {
+  await SecureStore.setItemAsync(CIPHER_KEY, key, PRIVATE);
+  await SecureStore.setItemAsync(KEY, session.initData, PRIVATE);
+}
+
+export async function clearSession(): Promise<void> {
+  await SecureStore.deleteItemAsync(KEY);
+  await SecureStore.deleteItemAsync(CIPHER_KEY);
+}
 
 const NONCE = 'afin-ulash';
 

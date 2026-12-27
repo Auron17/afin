@@ -3,16 +3,16 @@ import { useState } from 'react';
 import { App } from '@/app';
 import type { Db } from '@/db/driver';
 import { prepareSample } from '@/preview/sample';
-import { syncNow } from '@/services/sync-service';
 import { LinkPhoneScreen } from '@/screens/link-phone-screen';
-import { askedNonce, isMiniApp, loadSession } from '@/sync/session.web';
-import { readSession, syncCall } from '@/sync/telegram';
+import { askedNonce, isMiniApp, loadKey, loadSession } from '@/sync/session.web';
+import { readSession } from '@/sync/telegram';
+import { syncAll } from '@/sync/vault';
 import { ErrorState } from '@/ui/states';
 
 /** Internet bo'lmasa, saqlangan nusxa bilan ochiladi, tenglashtirish keyin davom etadi. */
 async function restore(db: Db): Promise<void> {
   const session = await loadSession();
-  if (session) await syncNow(db, syncCall(session)).catch(() => undefined);
+  if (session) await loadKey(session).then((key) => syncAll(db, session, key)).catch(() => undefined);
 }
 
 if (isMiniApp) {

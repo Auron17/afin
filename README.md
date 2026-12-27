@@ -6,7 +6,7 @@ Shaxsiy moliya ilovasi: xarajat, kirim, qarz va kredit bitta joyda. iPhone ilova
 
 - **Internetsiz ishlaydi.** Yozuvlar qurilmada, telefonda shifrlangan bazada (SQLCipher) turadi.
 - **Ovoz bilan yozish.** "Kartadan gazga ellik ming so'm soldim" desangiz, summa, toifa va hamyon o'zi to'ladi. Nutq qurilmaning o'zida taniladi.
-- **Tenglashtirish ixtiyoriy.** Telegram hisobi ulansa, yozuvlar Telegram Serverless'dagi bazada ham saqlanadi. U yerda ular qo'shimcha shifrlanmagan, bot egasi o'qiy oladi.
+- **Tenglashtirish ixtiyoriy.** Telegram hisobi ulansa, yozuvlar qurilmada shifrlanib (AES-256-GCM), Telegram Serverless'dagi bazada ham saqlanadi. Kalit odamning Telegram CloudStorage'ida va telefonida turadi, serverga yuborilmaydi: bot egasi yozuvlarni o'qiy olmaydi, faqat ularning soni va o'zgargan vaqtini ko'radi.
 
 ## Papkalar
 

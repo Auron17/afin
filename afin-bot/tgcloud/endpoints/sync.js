@@ -20,11 +20,14 @@ function checkRow(row) {
 }
 
 /**
+ * Shifrlashdan oldingi versiyalar uchun. Yangisi: box.js.
  * input: { cursor, push: [{ tbl, id, updatedAt, data }] }
  * Bir yozuv ikki joyda o'zgargan bo'lsa, updatedAt kattasi qoladi. Egasi faqat tekshirilgan initData'dan olinadi.
  */
 export default async function ({ cursor = 0, push = [] }, ctx) {
   const userId = ctx.initData.user.id;
+  // Shifrlashga o'tgan odamning eski versiyadagi ilovasi: yozuvi o'zida turadi va yangilangach shifrlab yuboriladi
+  if (await db.get(sql`SELECT 1 AS found FROM vaults WHERE user_id = ${userId}`)) throw new EndpointError('Ilovani yangilang', { code: 'UPGRADE' });
   if (!Number.isSafeInteger(cursor) || cursor < 0) bad('Kursor notoʻgʻri');
   if (!Array.isArray(push) || push.length > MAX_PUSH) bad('Yozuvlar juda koʻp');
 

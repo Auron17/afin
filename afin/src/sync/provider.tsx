@@ -3,18 +3,22 @@ import { AppState, Linking } from 'react-native';
 import { onDataChange } from '@/db/changes';
 import { useDb } from '@/db/provider';
 import { errorText, UserError } from '@/services/errors';
-import { setSyncOwner, syncNow, syncOwner } from '@/services/sync-service';
-import { clearSession, isMiniApp, loadSession, newLinkNonce, saveSession, spendLinkNonce } from './session';
-import { askLinkUrl, readLinkCode, readReturnUrl, SessionExpired, syncCall, type Session } from './telegram';
+import { setSyncOwner, syncOwner } from '@/services/sync-service';
+import { clearSession, isMiniApp, loadKey, loadSession, newLinkNonce, saveSession, spendLinkNonce } from './session';
+import { askLinkUrl, readLinkCode, readReturnUrl, SessionExpired, WrongKey, type Session } from './telegram';
+import { syncAll } from './vault';
 
 const EVERY_MS = 20_000;
 const AFTER_WRITE_MS = 800;
 
-export type SyncStatus = 'syncing' | 'done' | 'offline' | 'expired';
+/** locked: shifr kaliti topilmadi yoki mos emas */
+export type SyncStatus = 'syncing' | 'done' | 'offline' | 'expired' | 'locked';
 
 export interface SyncState {
   /** undefined: hali o'qilmadi, null: Telegram'ga ulanmagan */
   session: Session | null | undefined;
+  /** Bu telefon oldin ulangan edi, lekin hozir qayta ulash kerak */
+  wasLinked: boolean;
   status: SyncStatus;
   /** Oxirgi muvaffaqiyatli tenglashtirish */
   lastAt: Date | null;
@@ -35,12 +39,14 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [status, setStatus] = useState<SyncStatus>('syncing');
   const [lastAt, setLastAt] = useState<Date | null>(null);
+  const [wasLinked, setWasLinked] = useState(false);
   const running = useRef(false);
   const again = useRef(false);
 
   useEffect(() => {
     loadSession().then(setSession, () => setSession(null));
-  }, []);
+    syncOwner(db).then((owner) => setWasLinked(owner !== null), () => undefined);
+  }, [db]);
 
   const sync = useCallback(() => {
     if (!session) return;
@@ -51,7 +57,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     }
     running.current = true;
     setStatus('syncing');
-    syncNow(db, syncCall(session))
+    loadKey(session)
+      .then((key) => syncAll(db, session, key))
       .then(
         () => {
           setStatus('done');
@@ -59,7 +66,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         },
         (error: unknown) => {
           again.current = false;
-          setStatus(error instanceof SessionExpired ? 'expired' : 'offline');
+          setStatus(error instanceof SessionExpired ? 'expired' : error instanceof WrongKey ? 'locked' : 'offline');
         },
       )
       .finally(() => {
@@ -71,9 +78,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       });
   }, [db, session]);
 
-  const expired = status === 'expired';
+  const stopped = status === 'expired' || status === 'locked';
   useEffect(() => {
-    if (!session || expired) return undefined;
+    if (!session || stopped) return undefined;
     let soon: ReturnType<typeof setTimeout> | undefined;
     sync();
     const every = setInterval(() => {
@@ -92,21 +99,22 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       stopData();
       app.remove();
     };
-  }, [session, expired, sync]);
+  }, [session, stopped, sync]);
 
   const link = useCallback(
     async (code: string) => {
-      const next = readLinkCode(code);
-      if (!next) throw new UserError('Kod notoʻgʻri. Botdan toʻliq nusxalab, qayta qoʻying.');
+      const { session: next, key } = readLinkCode(code) ?? {};
+      if (!next || !key) throw new UserError('Kod notoʻgʻri. Botdan toʻliq nusxalab, qayta qoʻying.');
       const owner = await syncOwner(db);
       if (owner !== null && owner !== String(next.user.id)) throw new UserError('Bu telefondagi yozuvlar boshqa Telegram hisobiga tegishli.');
       try {
-        await syncNow(db, syncCall(next));
+        await syncAll(db, next, key);
       } catch (error) {
-        throw new UserError(error instanceof SessionExpired ? 'Kod eskirgan. Botdan yangi kod oling.' : 'Serverga ulanib boʻlmadi. Internetni tekshiring.');
+        throw new UserError(error instanceof SessionExpired || error instanceof WrongKey ? 'Kod eskirgan. Botdan yangi kod oling.' : 'Serverga ulanib boʻlmadi. Internetni tekshiring.');
       }
       await setSyncOwner(db, next.user.id);
-      await saveSession(next);
+      await saveSession(next, key);
+      setWasLinked(true);
       setStatus('done');
       setLastAt(new Date());
       setSession(next);
@@ -152,7 +160,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     setLastAt(null);
   }, []);
 
-  const value = useMemo(() => ({ session, status, lastAt, sync, link, askLink, linking, linkError, unlink }), [session, status, lastAt, sync, link, askLink, linking, linkError, unlink]);
+  const value = useMemo(() => ({ session, wasLinked, status, lastAt, sync, link, askLink, linking, linkError, unlink }), [session, wasLinked, status, lastAt, sync, link, askLink, linking, linkError, unlink]);
   return <SyncContext value={value}>{children}</SyncContext>;
 }
 

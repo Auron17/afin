@@ -7,6 +7,7 @@ type Table = (typeof TABLES)[number];
 const PUSH_SIZE = 200;
 const CURSOR = 'sync_cursor';
 const OWNER = 'sync_user';
+const KEY = 'sync_key';
 
 type RowData = Record<string, SqlValue>;
 
@@ -100,6 +101,33 @@ async function applyRows(db: Db, rows: SyncReply['rows']): Promise<void> {
     }
     await markSynced(db, tbl, id, data.updated_at);
   }
+}
+
+async function forgetSent(db: Db): Promise<void> {
+  await db.run('DELETE FROM synced');
+  await db.run('DELETE FROM settings WHERE key = ?', [CURSOR]);
+}
+
+/** Kalit birinchi marta ishlatilsa, serverda shu kalit bilan hali hech narsa yo'q: hamma yozuv qaytadan yuboriladi. */
+export async function adoptSyncKey(db: Db, keyId: string): Promise<void> {
+  if ((await readSetting(db, KEY)) === keyId) return;
+  await db.transaction(async () => {
+    await forgetSent(db);
+    await saveSetting(db, KEY, keyId);
+  });
+}
+
+/** Shifrlashdan oldingi ochiq yozuvlarni oladi. Keyingi syncNow ularni ham shifrlab yuboradi. */
+export async function takeLegacy(db: Db, page: (cursor: number) => Promise<SyncReply>): Promise<void> {
+  const rows: SyncReply['rows'] = [];
+  for (let next = await page(0); ; next = await page(next.cursor)) {
+    rows.push(...next.rows);
+    if (!next.more) break;
+  }
+  await write(db, async () => {
+    await applyRows(db, rows);
+    await forgetSent(db);
+  });
 }
 
 /** Avval serverdagi yangiliklar olinadi, keyin shu telefondagilar yuboriladi. */

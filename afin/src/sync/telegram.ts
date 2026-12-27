@@ -1,8 +1,8 @@
-import type { SyncCall, SyncReply } from '@/services/sync-service';
+import { isKey } from './cipher';
 
 const SERVER_URL = 'https://app9219438898.tgcloud.ai';
 const TIMEOUT_MS = 20_000;
-const CODE_PREFIX = 'AFIN1.';
+const CODE_PREFIX = 'AFIN2.';
 
 export interface TelegramUser {
   id: number;
@@ -19,6 +19,8 @@ export interface Session {
 
 /** Belgi eskirgan yoki soxta: qayta ulash kerak */
 export class SessionExpired extends Error {}
+/** Yozuvlar boshqa kalit bilan yopilgan yoki kalit topilmadi */
+export class WrongKey extends Error {}
 
 function field(initData: string, name: string): string | null {
   for (const part of initData.split('&')) {
@@ -43,13 +45,17 @@ export function readSession(initData: string): Session | null {
   }
 }
 
-export const linkCode = (session: Session): string => CODE_PREFIX + btoa(session.initData);
+/** Ulash kodi: kirish belgisi va shifr kaliti. Faqat Mini App'dan telefonga o'tadi, serverga yuborilmaydi. */
+export const linkCode = (session: Session, key: string): string => CODE_PREFIX + btoa(`${key}.${session.initData}`);
 
-export function readLinkCode(code: string): Session | null {
+export function readLinkCode(code: string): { session: Session; key: string } | null {
   const clean = code.replace(/\s/g, '');
   if (!clean.startsWith(CODE_PREFIX)) return null;
   try {
-    return readSession(atob(clean.slice(CODE_PREFIX.length)));
+    const text = atob(clean.slice(CODE_PREFIX.length));
+    const key = text.slice(0, 64);
+    const session = readSession(text.slice(65));
+    return session && isKey(key) && text[64] === '.' ? { session, key } : null;
   } catch {
     return null;
   }
@@ -60,8 +66,8 @@ export function readLinkCode(code: string): Session | null {
  * Raqam mos kelmasa, havola rad etiladi: begona odam o'z kodini yuborib, yozuvlarni o'z hisobiga ulab ololmaydi.
  */
 export const askLinkUrl = (nonce: string): string => `https://t.me/afinhamyonbot?start=ulash_${nonce}`;
-export const returnUrl = (nonce: string, session: Session): string =>
-  `${SERVER_URL}/ulash#k=${nonce}&c=${encodeURIComponent(linkCode(session))}`;
+export const returnUrl = (nonce: string, code: string): string =>
+  `${SERVER_URL}/ulash#k=${nonce}&c=${encodeURIComponent(code)}`;
 
 export function readReturnUrl(url: string): { nonce: string; code: string } | null {
   const query = /^afin:\/\/ulash\/?\?(.+)$/.exec(url)?.[1];
@@ -75,17 +81,18 @@ export function readReturnUrl(url: string): { nonce: string; code: string } | nu
   }
 }
 
-interface Answer {
+interface Answer<T> {
   ok: boolean;
-  result?: SyncReply;
+  result?: T;
   error_type?: string;
+  parameters?: { code?: string };
 }
 
-export const syncCall = (session: Session): SyncCall => async (input) => {
+export async function post<T>(session: Session, endpoint: 'vault' | 'box' | 'legacy', input: object): Promise<T> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
   try {
-    const response = await fetch(`${SERVER_URL}/api/sync`, {
+    const response = await fetch(`${SERVER_URL}/api/${endpoint}`, {
       method: 'POST',
       headers: { Authorization: `TMA ${btoa(session.initData)}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
@@ -93,10 +100,11 @@ export const syncCall = (session: Session): SyncCall => async (input) => {
       signal: abort.signal,
     });
     if (response.status === 401) throw new SessionExpired();
-    const answer = (await response.json()) as Answer;
-    if (!answer.ok || !answer.result) throw new Error(answer.error_type ?? 'server');
+    const answer = (await response.json()) as Answer<T>;
+    if (answer.parameters?.code === 'WRONG_KEY') throw new WrongKey();
+    if (!answer.ok || answer.result === undefined) throw new Error(answer.error_type ?? 'server');
     return answer.result;
   } finally {
     clearTimeout(timer);
   }
-};
+}

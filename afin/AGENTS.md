@@ -20,7 +20,7 @@ Ilova nomi faqat `app.json` dagi `expo.name` da turadi, do'konga chiqarishdan ol
 - `src/ui`: umumiy qismlar. Shisha faqat `glass.tsx` orqali: iOS 26+ da haqiqiy Liquid Glass, `glass.web.tsx` brauzerdagi taqlidi. Shisha ustiga `opacity` qo'yilmaydi. `src/screens`: ekranlar. `src/navigation`: yo'llar
 - `modules/afin-speech`: ovozdan matnga (TinyASR, qurilmaning o'zida). iOS: `ios/`, dvigatel va model `ios/build-tinyasr.sh` bilan olinadi. Mini App: `web/`, WASM va modelni `afin-bot/build.sh` oladi. Ikkalasining qoidalari bir xil bo'lsin. Android ilovasi va Expo Go'da modul `null`, mikrofon tugmasi ko'rinmaydi
 - `src/domain/speech.ts`: aytilgan gapni summa, tur, toifa, odam va sanaga ajratadi. Ovoz faqat formani to'ldiradi, saqlashni odam bosadi
-- `src/sync`: Telegram hisobi va tenglashtirish. Mini App ham shu kodning brauzer versiyasi (`index.web.tsx`), server va bot `../afin-bot` da. Qoidalar `services/sync-service.ts` va `afin-bot/tgcloud/endpoints/sync.js` da bir xil bo'lishi shart
+- `src/sync`: Telegram hisobi va tenglashtirish. Mini App ham shu kodning brauzer versiyasi (`index.web.tsx`), server va bot `../afin-bot` da. Yozuvlar qurilmada shifrlanadi (`cipher.ts`), kalit Mini App'da Telegram CloudStorage'dan olinadi (`session.web.ts`), telefonga ulash kodi bilan o'tadi. Kalit hech qachon serverga yuborilmaydi va logga yozilmaydi. Server qoidalari `afin-bot/tgcloud/endpoints/box.js` da, `sync.js` va `rows` jadvali faqat eski versiyalar uchun
 - `src/preview`: namuna yozuvlar. Telefon ilovasiga kirmaydi
 
 ## Hisob qoidalari (buzilmaydi)
@@ -46,7 +46,7 @@ Rejadagi jadval nomlari: hamyon = wallets, yozuv = entries, toifa = categories, 
 - So'ralmagan imkoniyat qo'shilmaydi. Arxitektura qarorlarini loyiha egasi qabul qiladi
 
 ## Egasi hali hal qilmagan
-- Serverdagi yozuvlar shifrlanmagan, bot egasi ko'ra oladi. Boshqa odamlarga berishdan oldin shifrlash yoki ochiq ogohlantirish kerak
+- Odamning Telegram CloudStorage'i o'chsa va telefoni ham ulanmagan bo'lsa, serverdagi yozuvlarni hech kim ocha olmaydi. Zaxira kalit yo'q
 - Telegram kirish belgisining muddati yozilmagan. Eskirsa, telefon qayta ulanadi
 - Internetsiz toifalash: o'rganadigan lug'at yoki telefondagi kichik model. Hozir ovozda oddiy so'z ro'yxati (`speech.ts`), qo'lda yozishda toifa tanlanadi
 - TinyASR muallifidan App Store uchun yozma ruxsat so'rash. Kod ochiq (GPL-3.0-or-later, egasi 2026-12-27 da tanlagan), lekin App Store shartlari GPL bilan zid bo'lishi mumkin
