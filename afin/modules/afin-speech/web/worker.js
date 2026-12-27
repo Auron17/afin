@@ -1,5 +1,6 @@
 // Nutqni matnga aylantirish (TinyASR, GPL-3.0) alohida oqimda ishlaydi, ekran qotmaydi. ios/AfinSpeechModule.swift dagi bilan bir xil qoidalar.
-const FILES = ['uz.tzf.gz', 'silero_vad.onnx.gz'];
+// Telegram serveri 30 MB dan katta faylni olmaydi, shuning uchun model bo'laklarda turadi (afin-bot/build.sh)
+const FILES = [['uz.tzf.gz.aa', 'uz.tzf.gz.ab'], ['silero_vad.onnx.gz']];
 const CACHE = 'afin-ovoz-1';
 const LONGEST = 60 * 16000;
 
@@ -50,7 +51,7 @@ async function download(name, onBytes) {
   return new Response(blob);
 }
 
-const unzip = async (response) => new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+const unzip = async (parts) => new Uint8Array(await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 
 async function load(total) {
   if (models) return;
@@ -63,7 +64,7 @@ async function load(total) {
     shown = percent;
   };
   ex ??= await engine();
-  const [asr, vad] = await Promise.all(FILES.map(async (name) => unzip(await download(name, onBytes))));
+  const [asr, vad] = await Promise.all(FILES.map(async (names) => unzip(await Promise.all(names.map(async (name) => (await download(name, onBytes)).blob())))));
   const a = put(asr);
   const v = put(vad);
   const err = ex.tinyasr_alloc(ERR);

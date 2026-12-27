@@ -7,9 +7,8 @@ root=$(cd "$(dirname "$0")" && pwd)
 cd "$root/afin"
 npm run typecheck
 npm test
-# Avval ikkalasi ham yig'iladi, shunda biri chiqib, ikkinchisi qolib ketmaydi
+# Avval Mini App: Telegram serveri rad etsa, telefon yangilanishi ham chiqmaydi
 sh "$root/afin-bot/build.sh"
+(cd "$root/afin-bot" && npx tgcloud push)
 EAS_NO_VCS=1 npx --yes eas-cli@latest update --channel production --environment production --platform ios --message "$message" --non-interactive
 rm -rf dist
-cd "$root/afin-bot"
-npx tgcloud push

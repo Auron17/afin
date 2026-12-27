@@ -23,6 +23,8 @@ for name in uz.tzf.gz silero_vad.onnx.gz; do
   mv "$speech/$name.part" "$speech/$name"
 done
 cp -R "$speech" "$root/dist/ovoz"
+# Telegram bitta faylga 30 MB gacha ruxsat beradi
+(cd "$root/dist/ovoz" && split -b 20m uz.tzf.gz uz.tzf.gz. && rm uz.tzf.gz)
 cp "$work"/_expo/static/js/web/index-*.js "$root/dist/assets/"
 name=$(basename "$root"/dist/assets/index-*.js)
 sed "s/APP_JS/$name/" "$root/web/index.html" > "$root/dist/index.html"
