@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { View } from 'react-native';
+import { sealLink } from '@/sync/cipher';
 import { loadKey } from '@/sync/session';
 import { linkCode, returnUrl, type Session } from '@/sync/telegram';
 import { Button } from '@/ui/controls';
@@ -20,9 +21,9 @@ export function LinkPhoneScreen({ session, nonce, onOpen, onDone }: LinkPhoneScr
   const [state, setState] = useState<'idle' | 'pending' | 'failed'>('idle');
   const link = (): void => {
     setState('pending');
-    loadKey(session).then(
-      (key) => {
-        onOpen(returnUrl(nonce, linkCode(session, key)));
+    loadKey(session).then((key) => sealLink(nonce, linkCode(session, key))).then(
+      (sealed) => {
+        onOpen(returnUrl(sealed));
         onDone();
       },
       () => setState('failed'),

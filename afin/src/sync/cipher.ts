@@ -28,6 +28,25 @@ export const newKey = async (): Promise<string> => Array.from(await getRandomByt
 
 export const keyIdOf = async (key: string): Promise<string> => (await hash(`afin-kalit|${key}`)).slice(0, 32);
 
+/**
+ * Mini App'dan telefonga qaytadigan ulash kodi. Telefon bergan bir martalik raqam bilan yopiladi: afin:// manzilini
+ * boshqa ilova o'ziga olgan bo'lsa ham, raqamni bilmagani uchun kalitni ocha olmaydi.
+ */
+const linkSecret = async (nonce: string): Promise<AESEncryptionKey> => AESEncryptionKey.import(await hash(`afin-ulash|${nonce}`), 'hex');
+const LINK = toBase64('afin-ulash');
+
+export const sealLink = async (nonce: string, code: string): Promise<string> =>
+  (await aesEncryptAsync(toBase64(code), await linkSecret(nonce), { additionalData: LINK })).combined('base64');
+
+/** null: havola boshqa so'rovga tegishli yoki soxta */
+export async function openLink(nonce: string, sealed: string): Promise<string | null> {
+  try {
+    return fromBase64(await aesDecryptAsync(AESSealedData.fromCombined(sealed), await linkSecret(nonce), { output: 'base64', additionalData: LINK }));
+  } catch {
+    return null;
+  }
+}
+
 /** AES-256-GCM. ID va vaqt shifrga bog'langan: server birovining yozuvini boshqasining o'rniga qo'ya olmaydi. */
 export async function createCipher(key: string): Promise<Cipher> {
   const secret = await AESEncryptionKey.import(key, 'hex');

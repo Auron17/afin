@@ -21,7 +21,8 @@ export const loadSession = async (): Promise<Session | null> => readSession(wind
 export const saveSession = async (_session: Session, _key: string): Promise<void> => undefined;
 export const clearSession = async (): Promise<void> => undefined;
 export const newLinkNonce = async (): Promise<string> => '';
-export const spendLinkNonce = async (_nonce: string): Promise<boolean> => false;
+export const pendingLinkNonce = async (): Promise<string | null> => null;
+export const forgetLinkNonce = async (): Promise<void> => undefined;
 
 const CLOUD_KEY = 'afin_key';
 const CLOUD_TIMEOUT_MS = 10_000;

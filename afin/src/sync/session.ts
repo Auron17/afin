@@ -37,11 +37,8 @@ export async function newLinkNonce(): Promise<string> {
   return nonce;
 }
 
+export const pendingLinkNonce = (): Promise<string | null> => SecureStore.getItemAsync(NONCE);
 /** Raqam bir marta ishlaydi. */
-export async function spendLinkNonce(nonce: string): Promise<boolean> {
-  if ((await SecureStore.getItemAsync(NONCE)) !== nonce) return false;
-  await SecureStore.deleteItemAsync(NONCE);
-  return true;
-}
+export const forgetLinkNonce = (): Promise<void> => SecureStore.deleteItemAsync(NONCE);
 
 export const isMiniApp = false;

@@ -104,6 +104,19 @@ describe('shifrlangan tenglashtirish', () => {
     expect(await items(mini)).toEqual(['Eski non']);
   });
 
+  it('koʻchirish tugagach, server qoʻshgan ochiq yozuv qabul qilinmaydi', async () => {
+    const [mini, fresh, forged, key] = [await freshDb(), await freshDb(), await freshDb(), await newKey()];
+    await spend(mini, 'Haqiqiy');
+    await syncAll(mini, newSession(), key);
+    await spend(forged, 'Soxta');
+    for (const tbl of ['wallets', 'entries']) for (const data of await forged.all<{ id: string }>(`SELECT * FROM ${tbl}`)) server.legacy.push({ tbl, id: data.id, data });
+    await syncAll(mini, newSession(), key);
+    // Yangi qurilma ham: shifrlangan omborda yozuv bor, demak ko'chirish allaqachon bo'lgan
+    await syncAll(fresh, newSession(), key);
+    expect(await items(mini)).toEqual(['Haqiqiy']);
+    expect(await items(fresh)).toEqual(['Haqiqiy']);
+  });
+
   it('avval ochiq tenglashgan telefon qayta ulanganda yozuvini yoʻqotmaydi', async () => {
     const [phone, mini, key] = [await freshDb(), await freshDb(), await newKey()];
     await spend(phone, 'Telefondagi');

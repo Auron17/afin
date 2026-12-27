@@ -1,5 +1,5 @@
 import type { Db } from '@/db/driver';
-import { syncNow, takeLegacy, adoptSyncKey, type SyncCall, type SyncReply } from '@/services/sync-service';
+import { adoptSyncKey, finishLegacy, legacyState, syncNow, takeLegacy, type SyncCall, type SyncReply } from '@/services/sync-service';
 import { createCipher, type Cipher, type SealedRow } from './cipher';
 import { post, WrongKey, type Session } from './telegram';
 
@@ -32,10 +32,16 @@ export async function syncAll(db: Db, session: Session, key: string): Promise<vo
   const vault = await askVault(session, cipher.keyId);
   if (vault.keyId !== cipher.keyId) throw new WrongKey();
   await adoptSyncKey(db, cipher.keyId);
-  if (vault.legacy > 0) await takeLegacy(db, (cursor) => post<SyncReply>(session, 'legacy', { cursor }));
-  await syncNow(db, sealedCall(session, cipher));
+  const call = sealedCall(session, cipher);
+  // Ochiq yozuv faqat bir marta va shifrlangan ombor hali bo'sh paytda olinadi: aks holda server istagan payt soxta yozuv
+  // qo'shib yubora olardi. Ko'chirishni boshqa qurilma boshlagan bo'lsa, uni o'sha tugatadi.
+  if (vault.legacy > 0 && (await legacyState(db, cipher.keyId)) === null && (await call({ cursor: 0, push: [] })).cursor === 0) {
+    await takeLegacy(db, cipher.keyId, (cursor) => post<SyncReply>(session, 'legacy', { cursor }));
+  }
+  await syncNow(db, call);
   // Hammasi shifrlangan holda yetib borgach, ochiq nusxasi serverdan o'chiriladi
-  if (vault.legacy > 0) await post(session, 'legacy', { purge: true });
+  if ((await legacyState(db, cipher.keyId)) === 'taken') await post(session, 'legacy', { purge: true });
+  await finishLegacy(db, cipher.keyId);
   ready = { initData: session.initData, key, cipher };
   return undefined;
 }

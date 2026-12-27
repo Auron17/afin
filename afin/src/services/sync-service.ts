@@ -8,6 +8,7 @@ const PUSH_SIZE = 200;
 const CURSOR = 'sync_cursor';
 const OWNER = 'sync_user';
 const KEY = 'sync_key';
+const LEGACY = 'sync_legacy';
 
 type RowData = Record<string, SqlValue>;
 
@@ -117,8 +118,18 @@ export async function adoptSyncKey(db: Db, keyId: string): Promise<void> {
   });
 }
 
+/**
+ * Ochiq yozuvlarni ko'chirish holati. taken: olingan, hali hammasi shifrlab yuborilmagan. done: tugagan, shundan keyin
+ * bu qurilma serverdan shifrlanmagan yozuv qabul qilmaydi.
+ */
+export async function legacyState(db: Db, keyId: string): Promise<'taken' | 'done' | null> {
+  const saved = await readSetting(db, LEGACY);
+  return saved === `taken:${keyId}` ? 'taken' : saved === `done:${keyId}` ? 'done' : null;
+}
+export const finishLegacy = (db: Db, keyId: string): Promise<void> => saveSetting(db, LEGACY, `done:${keyId}`);
+
 /** Shifrlashdan oldingi ochiq yozuvlarni oladi. Keyingi syncNow ularni ham shifrlab yuboradi. */
-export async function takeLegacy(db: Db, page: (cursor: number) => Promise<SyncReply>): Promise<void> {
+export async function takeLegacy(db: Db, keyId: string, page: (cursor: number) => Promise<SyncReply>): Promise<void> {
   const rows: SyncReply['rows'] = [];
   for (let next = await page(0); ; next = await page(next.cursor)) {
     rows.push(...next.rows);
@@ -127,6 +138,7 @@ export async function takeLegacy(db: Db, page: (cursor: number) => Promise<SyncR
   await write(db, async () => {
     await applyRows(db, rows);
     await forgetSent(db);
+    await saveSetting(db, LEGACY, `taken:${keyId}`);
   });
 }
 

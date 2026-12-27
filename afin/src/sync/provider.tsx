@@ -4,7 +4,8 @@ import { onDataChange } from '@/db/changes';
 import { useDb } from '@/db/provider';
 import { errorText, UserError } from '@/services/errors';
 import { setSyncOwner, syncOwner } from '@/services/sync-service';
-import { clearSession, isMiniApp, loadKey, loadSession, newLinkNonce, saveSession, spendLinkNonce } from './session';
+import { openLink } from './cipher';
+import { clearSession, forgetLinkNonce, isMiniApp, loadKey, loadSession, newLinkNonce, pendingLinkNonce, saveSession } from './session';
 import { askLinkUrl, readLinkCode, readReturnUrl, SessionExpired, WrongKey, type Session } from './telegram';
 import { syncAll } from './vault';
 
@@ -136,13 +137,16 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (isMiniApp) return undefined;
     const open = async (url: string | null | undefined): Promise<void> => {
-      const answer = url ? readReturnUrl(url) : null;
-      // Biz so'ramagan yoki ishlatib bo'lingan havola jim tashlanadi
-      if (!answer || !(await spendLinkNonce(answer.nonce))) return;
+      const sealed = url ? readReturnUrl(url) : null;
+      const nonce = sealed ? await pendingLinkNonce() : null;
+      // Biz so'ramagan, soxta yoki ishlatib bo'lingan havola jim tashlanadi
+      const code = sealed && nonce ? await openLink(nonce, sealed) : null;
+      if (!code) return;
+      await forgetLinkNonce();
       setLinking(true);
       setLinkError(null);
       try {
-        await link(answer.code);
+        await link(code);
       } catch (error) {
         setLinkError(errorText(error));
       } finally {

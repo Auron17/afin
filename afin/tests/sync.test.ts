@@ -5,6 +5,7 @@ import { createDebt, listDebts } from '@/services/debt-service';
 import { deleteEntry, listHistory, saveCashEntry } from '@/services/entry-service';
 import { syncNow, type PushedRow, type SyncCall } from '@/services/sync-service';
 import { listWallets, saveWallet } from '@/services/wallet-service';
+import { newKey, openLink, sealLink } from '@/sync/cipher';
 import { linkCode, readLinkCode, readReturnUrl, readSession, returnUrl } from '@/sync/telegram';
 import { freshDb, S } from './helpers';
 
@@ -138,14 +139,18 @@ describe('telefonni ulash kodi', () => {
     expect(session?.user).toEqual({ id: 7, name: 'Ali Valiyev', username: null, photoUrl: 'https://t.me/a.svg' });
     expect(session && readLinkCode(` ${linkCode(session, key)}\n`)).toEqual({ session, key });
   });
-  it('bosib ulash: Mini App havolasi ilovada oʻsha hisobni ochadi', () => {
+  it('bosib ulash: havolani faqat soʻragan telefon ochadi', async () => {
     const session = readSession(initData);
     if (!session) throw new Error('session');
-    const page = returnUrl('0123456789abcdef0123456789abcdef', linkCode(session, key));
-    const answer = readReturnUrl(`afin://ulash?${page.split('#')[1]}`);
-    expect(answer?.nonce).toBe('0123456789abcdef0123456789abcdef');
-    expect(readLinkCode(answer?.code ?? '')).toEqual({ session, key });
+    const nonce = '0123456789abcdef0123456789abcdef';
+    const page = returnUrl(await sealLink(nonce, linkCode(session, key)));
+    const sealed = readReturnUrl(`afin://ulash?${page.split('#')[1]}`) ?? '';
+    expect(readLinkCode((await openLink(nonce, sealed)) ?? '')).toEqual({ session, key });
+    // Havolani ushlab olgan ilova raqamni ham, kalitni ham ko'rmaydi
+    for (const secret of [nonce, key, 'AFIN2', btoa(key).slice(0, 40)]) expect(page + atob(sealed)).not.toContain(secret);
+    expect(await openLink(await newKey(), sealed)).toBeNull();
+    expect(await openLink(nonce, btoa('soxta havola, juda uzun matn bilan'))).toBeNull();
   });
-  it.each(['afin://ulash', 'afin://ulash?k=1', 'afin://boshqa?k=1&c=2', 'afin://ulash?k=%&c=%', 'https://x.uz/ulash?k=1&c=2'])('begona havola: %s', (url) => expect(readReturnUrl(url)).toBeNull());
+  it.each(['afin://ulash', 'afin://ulash?k=1', 'afin://boshqa?c=2', 'afin://ulash?c=%', 'https://x.uz/ulash?c=2'])('begona havola: %s', (url) => expect(readReturnUrl(url)).toBeNull());
   it.each(['', 'salom', 'AFIN2.', 'AFIN2.xxx', `AFIN1.${btoa(initData)}`, `AFIN2.${btoa(initData)}`, `AFIN2.${btoa(`${key}.user=%7B%7D&hash=x`)}`])('notoʻgʻri kod: %s', (code) => expect(readLinkCode(code)).toBeNull());
 });

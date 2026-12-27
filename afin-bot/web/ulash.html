@@ -20,11 +20,11 @@ a{display:block;box-sizing:border-box;width:100%;max-width:340px;margin-top:10px
 <p id="text">“Open” yoki “Ochish” tugmasini bosing, ulanish Afin’da tugaydi.</p>
 <a id="open" href="#">Afin’ni ochish</a>
 <script>
-// Kod manzilning # qismida keladi: serverga yuborilmaydi va Safari tarixida qolmasligi uchun darrov o'chiriladi.
+// Shifrlangan kod manzilning # qismida keladi, uni faqat so'ragan telefon ochadi: serverga yuborilmaydi va Safari tarixida qolmasligi uchun darrov o'chiriladi.
 const data = location.hash.slice(1);
 history.replaceState(null, '', location.pathname);
 const open = document.getElementById('open');
-if (/^k=[0-9a-f]{32}&c=/.test(data)) {
+if (/^c=./.test(data)) {
   open.href = 'afin://ulash?' + data;
   location.href = open.href;
 } else {

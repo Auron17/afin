@@ -62,20 +62,18 @@ export function readLinkCode(code: string): { session: Session; key: string } | 
 }
 
 /**
- * Bosib ulash: Afin tasodifiy so'rov raqami bilan botni ochadi, Mini App kodni shu raqam bilan afin:// orqali qaytaradi.
- * Raqam mos kelmasa, havola rad etiladi: begona odam o'z kodini yuborib, yozuvlarni o'z hisobiga ulab ololmaydi.
+ * Bosib ulash: Afin tasodifiy raqam bilan botni ochadi, Mini App kodni shu raqam bilan shifrlab, afin:// orqali qaytaradi.
+ * Raqamning o'zi havolada yo'q. Begona odam o'z kodini yuborib, yozuvlarni o'z hisobiga ulab ololmaydi: uning havolasi ochilmaydi.
  */
 export const askLinkUrl = (nonce: string): string => `https://t.me/afinhamyonbot?start=ulash_${nonce}`;
-export const returnUrl = (nonce: string, code: string): string =>
-  `${SERVER_URL}/ulash#k=${nonce}&c=${encodeURIComponent(code)}`;
+export const returnUrl = (sealed: string): string => `${SERVER_URL}/ulash#c=${encodeURIComponent(sealed)}`;
 
-export function readReturnUrl(url: string): { nonce: string; code: string } | null {
+/** Havoladagi shifrlangan kod */
+export function readReturnUrl(url: string): string | null {
   const query = /^afin:\/\/ulash\/?\?(.+)$/.exec(url)?.[1];
   if (!query) return null;
   try {
-    const nonce = field(query, 'k');
-    const code = field(query, 'c');
-    return nonce && code ? { nonce, code } : null;
+    return field(query, 'c');
   } catch {
     return null;
   }
