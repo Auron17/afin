@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Afin’ga qaytish</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<style>
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;box-sizing:border-box;background:#F2F2F7;color:#000;font:17px/1.4 -apple-system,system-ui,sans-serif;text-align:center}
+img{width:88px;height:88px;border-radius:22px}
+h1{font-size:24px;margin:6px 0 0}
+p{margin:0;color:#66666B;font-size:15px}
+a{display:block;box-sizing:border-box;width:100%;max-width:340px;margin-top:10px;padding:16px;border-radius:26px;background:#1E6EF4;color:#fff;font-weight:600;text-decoration:none}
+</style>
+</head>
+<body>
+<img src="/bot/logo.jpg" alt="">
+<h1 id="title">Deyarli tayyor</h1>
+<p id="text">“Open” yoki “Ochish” tugmasini bosing, ulanish Afin’da tugaydi.</p>
+<a id="open" href="#">Afin’ni ochish</a>
+<script>
+// Kod manzilning # qismida keladi: serverga yuborilmaydi va Safari tarixida qolmasligi uchun darrov o'chiriladi.
+const data = location.hash.slice(1);
+history.replaceState(null, '', location.pathname);
+const open = document.getElementById('open');
+if (/^k=[0-9a-f]{32}&c=/.test(data)) {
+  open.href = 'afin://ulash?' + data;
+  location.href = open.href;
+} else {
+  document.getElementById('title').textContent = 'Havola toʻliq emas';
+  document.getElementById('text').textContent = 'Afin’da Profil oynasini ochib, “Telegram bilan ulash”ni qayta bosing.';
+  open.remove();
+}
+</script>
+</body>
+</html>

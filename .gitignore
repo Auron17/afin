@@ -1,0 +1,14 @@
+node_modules/
+.DS_Store
+.tgcloud/
+dist/
+# Qayta olinadigan yirik fayllar: ios/build-tinyasr.sh va afin-bot/build.sh yuklab oladi
+afin/modules/afin-speech/ios/TinyASR.xcframework/
+afin/modules/afin-speech/ios/models/
+afin/modules/afin-speech/web/*.gz
+afin/modules/afin-speech/web/*.wasm
+# npm create @tgcloud/bot yaratadigan Telegram hujjatlari
+afin-bot/docs/
+afin-bot/AGENTS.md
+# Egasining ichki havolalari
+AGENTS.local.md

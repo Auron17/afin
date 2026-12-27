@@ -1,0 +1,52 @@
+# Afin: AI uchun qoidalar
+
+Shaxsiy moliya ilovasi: iOS va Android. React Native (Expo SDK 58), TypeScript. Ilova internetsiz ham to'liq ishlaydi. Xohlagan odam Telegram hisobini ulaydi, shunda yozuvlar Mini App (@afinhamyonbot) bilan Telegram Serverless orqali tenglashadi (egasi 2026-12-27 da tanlagan). Ilova matni o'zbekcha, lotin yozuvida (`ʻ` va `ʼ` belgilari bilan).
+
+Reja va dizayn havolalari `AGENTS.local.md` da (repo'ga kirmaydi). Dizayn iOS uslubida.
+
+Ilova nomi faqat `app.json` dagi `expo.name` da turadi, do'konga chiqarishdan oldin o'zgarishi mumkin. Belgi: `/mnt/project-files/dizayn/afin-logo/`.
+
+## Buyruqlar
+- `npm install`, keyin `npx expo start`: telefondagi Expo Go bilan QR kod orqali ochiladi
+- `npm test`: hisob sinovlari. `npm run typecheck`: tiplar
+- `sh preview/build.sh <papka>`: brauzerdagi sinov sahifasi
+- `sh ../chiqarish.sh "nima o'zgardi"`: telefon ilovasi (OTA) va Mini App'ga birga chiqarish. Egasining qoidasi (2026-12-27): ikkalasi doim bir xil bo'lsin, bittasiga alohida chiqarilmaydi
+
+## Papkalar
+- `src/domain`: hisob-kitob. Tarmoq, baza va React'siz sof funksiyalar. Har bir formula sinovli
+- `src/db`: baza. `open.ts` telefon uchun (SQLCipher, kalit Keychain yoki Keystore'da), `open.web.ts` faqat brauzer sinovi uchun
+- `src/services`: SQL va biznes qoidalar. Yozish faqat `write()` orqali
+- `src/hooks`: ekranlar ma'lumotni faqat shu yerdan oladi
+- `src/ui`: umumiy qismlar. Shisha faqat `glass.tsx` orqali: iOS 26+ da haqiqiy Liquid Glass, `glass.web.tsx` brauzerdagi taqlidi. Shisha ustiga `opacity` qo'yilmaydi. `src/screens`: ekranlar. `src/navigation`: yo'llar
+- `modules/afin-speech`: ovozdan matnga (TinyASR, qurilmaning o'zida). iOS: `ios/`, dvigatel va model `ios/build-tinyasr.sh` bilan olinadi. Mini App: `web/`, WASM va modelni `afin-bot/build.sh` oladi. Ikkalasining qoidalari bir xil bo'lsin. Android ilovasi va Expo Go'da modul `null`, mikrofon tugmasi ko'rinmaydi
+- `src/domain/speech.ts`: aytilgan gapni summa, tur, toifa, odam va sanaga ajratadi. Ovoz faqat formani to'ldiradi, saqlashni odam bosadi
+- `src/sync`: Telegram hisobi va tenglashtirish. Mini App ham shu kodning brauzer versiyasi (`index.web.tsx`), server va bot `../afin-bot` da. Qoidalar `services/sync-service.ts` va `afin-bot/tgcloud/endpoints/sync.js` da bir xil bo'lishi shart
+- `src/preview`: namuna yozuvlar. Telefon ilovasiga kirmaydi
+
+## Hisob qoidalari (buzilmaydi)
+1. Qarz berish xarajat emas, qarz yoki kredit olish daromad emas.
+2. Kredit to'lovining faqat foizi va jarimasi xarajat, asosiy qismi majburiyatni kamaytiradi.
+3. Sof holat = hamyonlar + menga qarzlar − mening qarzlarim − kredit qoldig'i.
+4. Pul butun son: tiyin yoki sent. Kasr son saqlanmaydi.
+5. So'm va dollar qo'shilmaydi, alohida ko'rsatiladi: ilovada kurs yo'q.
+6. Hamma jadvalda UUID, `created_at`, `updated_at`, `deleted_at` bor. Yozuv bazadan o'chirilmaydi, `deleted_at` qo'yiladi.
+7. Tenglashadigan jadvaldagi har o'zgarish `updated_at` ni yangilaydi, aks holda ikkinchi qurilmaga bormaydi.
+8. Baza o'zgarsa, `schema.ts` ga yangi migratsiya qo'shiladi, eskisi tahrirlanmaydi.
+
+Rejadagi jadval nomlari: hamyon = wallets, yozuv = entries, toifa = categories, odam = people, qarz = debts, kredit = loans, kredit_tolov = loan_payments, xulosa = findings. `lugat` toifalash usuli tanlangach qo'shiladi.
+
+## Kod qoidalari
+- `any` yo'q. Faqat funksional komponentlar, props uchun interface
+- Komponent ichida SQL yoki service'ga to'g'ridan-to'g'ri o'qish yo'q: o'qish `useQuery`, yozish `useAction`
+- Har ekranda yuklanish, xato, bo'sh va tayyor holat bor
+- `console.log` yo'q, ishlatilmagan import yo'q
+- Rang va o'lchamlar `src/ui/theme.ts` dan
+- So'ralmagan imkoniyat qo'shilmaydi. Arxitektura qarorlarini loyiha egasi qabul qiladi
+
+## Egasi hali hal qilmagan
+- Serverdagi yozuvlar shifrlanmagan, bot egasi ko'ra oladi. Boshqa odamlarga berishdan oldin shifrlash yoki ochiq ogohlantirish kerak
+- Telegram kirish belgisining muddati yozilmagan. Eskirsa, telefon qayta ulanadi
+- Internetsiz toifalash: o'rganadigan lug'at yoki telefondagi kichik model. Hozir ovozda oddiy so'z ro'yxati (`speech.ts`), qo'lda yozishda toifa tanlanadi
+- TinyASR muallifidan App Store uchun yozma ruxsat so'rash. Kod ochiq (GPL-3.0-or-later, egasi 2026-12-27 da tanlagan), lekin App Store shartlari GPL bilan zid bo'lishi mumkin
+- Dizayndagi “Eslatma qoʻyish” tugmasi va ovozli birinchi ochilish ekrani hali qilinmagan
+- Ovoz sinovda (2026-12-27 dan): haqiqiy aytilgan summalarda aniqligi yetishini egasi tekshiradi. Ovoz modeli GPL-3.0, shuning uchun tarqatilgan har versiyaning kodi repo'da bo'lishi shart

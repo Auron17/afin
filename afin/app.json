@@ -1,0 +1,63 @@
+{
+  "expo": {
+    "name": "Afin",
+    "slug": "afin",
+    "version": "1.1.1",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "uz.afin.hamyon",
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSMicrophoneUsageDescription": "Xarajat, kirim va qarzni ovoz bilan yozish uchun. Ovoz telefondan chiqmaydi va saqlanmaydi."
+      }
+    },
+    "android": {
+      "package": "uz.afin.hamyon",
+      "adaptiveIcon": {
+        "backgroundColor": "#1E6EF4",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160,
+          "backgroundColor": "#F2F2F7"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "fdbe9699-1829-47b4-92d5-7eb4abf9951e"
+      }
+    },
+    "owner": "auron17",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/fdbe9699-1829-47b4-92d5-7eb4abf9951e"
+    },
+    "scheme": "afin"
+  }
+}

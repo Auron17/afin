@@ -1,0 +1,13 @@
+{
+  "name": "afin-bot",
+  "private": true,
+  "devDependencies": {
+    "@tgcloud/cli": "^0.3.0"
+  },
+  "scripts": {
+    "deploy": "sh build.sh && tgcloud push",
+    "status": "tgcloud status",
+    "run": "tgcloud run"
+  },
+  "license": "GPL-3.0-or-later"
+}

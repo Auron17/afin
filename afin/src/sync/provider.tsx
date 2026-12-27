@@ -1,0 +1,163 @@
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AppState, Linking } from 'react-native';
+import { onDataChange } from '@/db/changes';
+import { useDb } from '@/db/provider';
+import { errorText, UserError } from '@/services/errors';
+import { setSyncOwner, syncNow, syncOwner } from '@/services/sync-service';
+import { clearSession, isMiniApp, loadSession, newLinkNonce, saveSession, spendLinkNonce } from './session';
+import { askLinkUrl, readLinkCode, readReturnUrl, SessionExpired, syncCall, type Session } from './telegram';
+
+const EVERY_MS = 20_000;
+const AFTER_WRITE_MS = 800;
+
+export type SyncStatus = 'syncing' | 'done' | 'offline' | 'expired';
+
+export interface SyncState {
+  /** undefined: hali o'qilmadi, null: Telegram'ga ulanmagan */
+  session: Session | null | undefined;
+  status: SyncStatus;
+  /** Oxirgi muvaffaqiyatli tenglashtirish */
+  lastAt: Date | null;
+  sync: () => void;
+  link: (code: string) => Promise<void>;
+  /** Telegram'ni ochadi, u yerda "Ulash" bosilsa, ilovaga o'zi qaytadi */
+  askLink: () => Promise<void>;
+  /** Telegram'dan qaytgandan keyingi holat */
+  linking: boolean;
+  linkError: string | null;
+  unlink: () => Promise<void>;
+}
+
+const SyncContext = createContext<SyncState | null>(null);
+
+export function SyncProvider({ children }: { children: ReactNode }) {
+  const db = useDb();
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [status, setStatus] = useState<SyncStatus>('syncing');
+  const [lastAt, setLastAt] = useState<Date | null>(null);
+  const running = useRef(false);
+  const again = useRef(false);
+
+  useEffect(() => {
+    loadSession().then(setSession, () => setSession(null));
+  }, []);
+
+  const sync = useCallback(() => {
+    if (!session) return;
+    // Bir vaqtda bitta: ish ketayotganda kelgan so'rov undan keyin bajariladi
+    if (running.current) {
+      again.current = true;
+      return;
+    }
+    running.current = true;
+    setStatus('syncing');
+    syncNow(db, syncCall(session))
+      .then(
+        () => {
+          setStatus('done');
+          setLastAt(new Date());
+        },
+        (error: unknown) => {
+          again.current = false;
+          setStatus(error instanceof SessionExpired ? 'expired' : 'offline');
+        },
+      )
+      .finally(() => {
+        running.current = false;
+        if (again.current) {
+          again.current = false;
+          sync();
+        }
+      });
+  }, [db, session]);
+
+  const expired = status === 'expired';
+  useEffect(() => {
+    if (!session || expired) return undefined;
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    sync();
+    const every = setInterval(() => {
+      if (AppState.currentState === 'active') sync();
+    }, EVERY_MS);
+    const stopData = onDataChange(() => {
+      clearTimeout(soon);
+      soon = setTimeout(sync, AFTER_WRITE_MS);
+    });
+    const app = AppState.addEventListener('change', (next) => {
+      if (next === 'active') sync();
+    });
+    return () => {
+      clearTimeout(soon);
+      clearInterval(every);
+      stopData();
+      app.remove();
+    };
+  }, [session, expired, sync]);
+
+  const link = useCallback(
+    async (code: string) => {
+      const next = readLinkCode(code);
+      if (!next) throw new UserError('Kod notoʻgʻri. Botdan toʻliq nusxalab, qayta qoʻying.');
+      const owner = await syncOwner(db);
+      if (owner !== null && owner !== String(next.user.id)) throw new UserError('Bu telefondagi yozuvlar boshqa Telegram hisobiga tegishli.');
+      try {
+        await syncNow(db, syncCall(next));
+      } catch (error) {
+        throw new UserError(error instanceof SessionExpired ? 'Kod eskirgan. Botdan yangi kod oling.' : 'Serverga ulanib boʻlmadi. Internetni tekshiring.');
+      }
+      await setSyncOwner(db, next.user.id);
+      await saveSession(next);
+      setStatus('done');
+      setLastAt(new Date());
+      setSession(next);
+    },
+    [db],
+  );
+
+  const [linking, setLinking] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+
+  const askLink = useCallback(async () => {
+    setLinkError(null);
+    const nonce = await newLinkNonce();
+    await Linking.openURL(askLinkUrl(nonce)).catch(() => {
+      throw new UserError('Telegram ochilmadi. U oʻrnatilganini tekshiring.');
+    });
+  }, []);
+
+  useEffect(() => {
+    if (isMiniApp) return undefined;
+    const open = async (url: string | null | undefined): Promise<void> => {
+      const answer = url ? readReturnUrl(url) : null;
+      // Biz so'ramagan yoki ishlatib bo'lingan havola jim tashlanadi
+      if (!answer || !(await spendLinkNonce(answer.nonce))) return;
+      setLinking(true);
+      setLinkError(null);
+      try {
+        await link(answer.code);
+      } catch (error) {
+        setLinkError(errorText(error));
+      } finally {
+        setLinking(false);
+      }
+    };
+    Linking.getInitialURL().then(open).catch(() => undefined);
+    const subscription = Linking.addEventListener('url', ({ url }) => void open(url));
+    return () => subscription.remove();
+  }, [link]);
+
+  const unlink = useCallback(async () => {
+    await clearSession();
+    setSession(null);
+    setLastAt(null);
+  }, []);
+
+  const value = useMemo(() => ({ session, status, lastAt, sync, link, askLink, linking, linkError, unlink }), [session, status, lastAt, sync, link, askLink, linking, linkError, unlink]);
+  return <SyncContext value={value}>{children}</SyncContext>;
+}
+
+export function useSync(): SyncState {
+  const state = use(SyncContext);
+  if (!state) throw new Error('SyncProvider topilmadi');
+  return state;
+}

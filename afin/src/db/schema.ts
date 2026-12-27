@@ -1,0 +1,82 @@
+import type { Db } from './driver';
+import { INTEREST_CATEGORY_ID, seedCategories } from './seed';
+
+const COMMON = 'created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT';
+
+const VERSION_1 = `
+CREATE TABLE wallets (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('cash','card')),
+  currency TEXT NOT NULL CHECK (currency IN ('UZS','USD')), opening_minor INTEGER NOT NULL DEFAULT 0,
+  position INTEGER NOT NULL, ${COMMON});
+CREATE TABLE categories (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL, color_from TEXT NOT NULL, color_to TEXT NOT NULL,
+  nature TEXT NOT NULL CHECK (nature IN ('need','want')), monthly_limit_minor INTEGER, position INTEGER NOT NULL, ${COMMON});
+CREATE TABLE people (id TEXT PRIMARY KEY, name TEXT NOT NULL, spoken_forms TEXT, ${COMMON});
+CREATE TABLE debts (
+  id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES people(id), direction TEXT NOT NULL CHECK (direction IN ('lent','borrowed')),
+  currency TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK (amount_minor > 0), opened_on TEXT NOT NULL, due_on TEXT, ${COMMON});
+CREATE TABLE loans (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, currency TEXT NOT NULL, principal_minor INTEGER NOT NULL CHECK (principal_minor > 0),
+  rate_milli INTEGER NOT NULL CHECK (rate_milli >= 0), method TEXT NOT NULL CHECK (method IN ('annuity','differential','simple','compound')),
+  compounding TEXT NOT NULL CHECK (compounding IN ('day','month','year')), term_months INTEGER NOT NULL CHECK (term_months > 0),
+  start_on TEXT NOT NULL, payment_day INTEGER NOT NULL, ${COMMON});
+CREATE TABLE entries (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('income','expense','transfer','debt','loan')),
+  flow TEXT NOT NULL CHECK (flow IN ('in','out','move')), amount_minor INTEGER NOT NULL CHECK (amount_minor > 0), currency TEXT NOT NULL,
+  wallet_id TEXT REFERENCES wallets(id), to_wallet_id TEXT REFERENCES wallets(id), to_amount_minor INTEGER,
+  category_id TEXT REFERENCES categories(id), item TEXT NOT NULL DEFAULT '', occurred_on TEXT NOT NULL, spoken_text TEXT,
+  debt_id TEXT REFERENCES debts(id), loan_id TEXT REFERENCES loans(id), ${COMMON},
+  CHECK (kind <> 'transfer' OR (wallet_id IS NOT NULL AND to_wallet_id IS NOT NULL AND to_wallet_id <> wallet_id AND to_amount_minor > 0)));
+CREATE INDEX entries_by_date ON entries (occurred_on DESC, created_at DESC);
+CREATE INDEX entries_by_debt ON entries (debt_id);
+CREATE TABLE loan_payments (
+  id TEXT PRIMARY KEY, loan_id TEXT NOT NULL REFERENCES loans(id), entry_id TEXT REFERENCES entries(id), period INTEGER,
+  paid_on TEXT NOT NULL, principal_minor INTEGER NOT NULL, interest_minor INTEGER NOT NULL, penalty_minor INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL CHECK (state IN ('planned','actual')), ${COMMON});
+CREATE INDEX loan_payments_by_loan ON loan_payments (loan_id);
+CREATE TABLE findings (
+  id TEXT PRIMARY KEY, month TEXT NOT NULL, finding_key TEXT NOT NULL, entry_id TEXT, verdict TEXT NOT NULL,
+  reason TEXT NOT NULL, answer TEXT, ${COMMON}, UNIQUE (month, finding_key));
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+-- Hisob qoidasi: xarajat = oddiy chiqim + kredit to'lovining foizi va jarimasi. Qarz va asosiy qarz bunga kirmaydi.
+CREATE VIEW spending AS
+  SELECT id, occurred_on, currency, amount_minor, category_id, item FROM entries WHERE kind = 'expense' AND deleted_at IS NULL
+  UNION ALL
+  SELECT e.id, e.occurred_on, e.currency, p.interest_minor + p.penalty_minor, '${INTEREST_CATEGORY_ID}', e.item
+  FROM loan_payments p JOIN entries e ON e.id = p.entry_id
+  WHERE p.state = 'actual' AND p.deleted_at IS NULL AND e.deleted_at IS NULL AND p.interest_minor + p.penalty_minor > 0;
+
+CREATE VIEW wallet_moves AS
+  SELECT wallet_id, CASE flow WHEN 'in' THEN amount_minor ELSE -amount_minor END AS delta_minor
+  FROM entries WHERE wallet_id IS NOT NULL AND deleted_at IS NULL
+  UNION ALL
+  SELECT to_wallet_id, to_amount_minor FROM entries WHERE kind = 'transfer' AND deleted_at IS NULL;
+`;
+
+const migrations: ((db: Db) => Promise<void>)[] = [
+  async (db) => {
+    await db.exec(VERSION_1);
+    await seedCategories(db);
+  },
+  // Qurilmalarni tenglashtirish. synced: yozuvning serverga yetib borgan oxirgi holati, undan farqi bor yozuv yuboriladi.
+  async (db) => {
+    await db.exec('CREATE TABLE synced (tbl TEXT NOT NULL, id TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (tbl, id))');
+    // Bir xil xulosa ikki qurilmada bitta ID olsin
+    await db.exec("UPDATE findings SET id = month || ':' || finding_key");
+    // Yangi qurilmadagi tegilmagan toifa eski qurilmada o'zgartirilganini bosib ketmasin
+    await db.exec("UPDATE categories SET updated_at = '2026-01-01T00:00:00.000Z' WHERE updated_at = created_at");
+  },
+];
+
+export async function migrate(db: Db): Promise<void> {
+  const row = await db.first<{ user_version: number }>('PRAGMA user_version');
+  for (let version = row?.user_version ?? 0; version < migrations.length; version += 1) {
+    const step = migrations[version];
+    if (!step) continue;
+    await db.transaction(async () => {
+      await step(db);
+      await db.exec(`PRAGMA user_version = ${version + 1}`);
+    });
+  }
+}

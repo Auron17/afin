@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Afin: sinov sahifasi</title>
+<meta name="claude:search" content="A working browser preview of a personal finance phone app in Uzbek. It keeps wallets, income, expenses and transfers with sample data, in an iOS-style interface shown inside a phone frame. Also known as a budget or expense tracker prototype.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:#DDE6F2;color:#10203A;font:15px/1.4 -apple-system,'SF Pro Text',Inter,system-ui,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px}
+p{margin:0}
+button{font:inherit;font-weight:600;color:#0757CC;background:#fff;border:0;border-radius:18px;min-height:36px;padding:0 14px;cursor:pointer;white-space:nowrap}
+button:focus-visible{outline:3px solid #1E6EF4}
+iframe{border:0;flex:1;width:100%;background:#F2F2F7}
+@media (min-width:600px){
+ body{align-items:center;justify-content:center;gap:14px}
+ header{width:390px;padding:0}
+ iframe{flex:none;width:390px;height:min(844px,calc(100vh - 80px));border-radius:44px;box-shadow:0 0 0 10px #10203A,0 24px 60px rgba(16,32,58,.3)}
+}
+</style>
+</head>
+<body>
+<header><p>Raqamlar namuna</p><button type="button" id="reset">Boʻsh holatdan boshlash</button></header>
+<iframe id="app" title="Afin ilovasi" src="app.html"></iframe>
+<script>
+{
+  const app = document.getElementById('app');
+  const reset = document.getElementById('reset');
+  const note = document.querySelector('p');
+  const KEY = 'afin-sinov-boshmi';
+  const read = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
+  let empty = read();
+  const show = () => {
+    note.textContent = empty ? 'Oʻz yozuvlaringiz' : 'Raqamlar namuna';
+    reset.textContent = empty ? 'Namunaga qaytish' : 'Boʻsh holatdan boshlash';
+  };
+  show();
+  reset.addEventListener('click', () => {
+    empty = !empty;
+    app.onload = () => {
+      app.onload = null;
+      try { localStorage.removeItem('afin-sinov-baza'); localStorage.setItem(KEY, empty ? '1' : '0'); } catch {}
+      app.src = 'app.html' + (empty ? '#bosh' : '');
+    };
+    app.src = 'about:blank';
+    show();
+  });
+}
+</script>
+</body>
+</html>
