@@ -1,4 +1,4 @@
-import { addMonths, wholeMonthsBetween } from './dates';
+import { addMonths, partsOf, toIso, wholeMonthsBetween } from './dates';
 import type { Compounding, LoanPayment, LoanTerms } from './types';
 
 export interface Installment {
@@ -34,6 +34,16 @@ const monthlyRate = (terms: LoanTerms): number => yearlyRate(terms) / 12;
 const isBullet = (terms: LoanTerms): boolean => terms.method === 'simple' || terms.method === 'compound';
 
 export const dueDate = (terms: LoanTerms, period: number): string => addMonths(terms.startOn, period, terms.paymentDay);
+
+/**
+ * Ilovadan oldin olingan kredit qolgan qarz va qolgan oylar bilan yoziladi. Boshlanish kuni shunday tanlanadiki,
+ * birinchi to'lov eng yaqin to'lov kuniga tushsin.
+ */
+export function startForRemaining(today: string, paymentDay: number): string {
+  const { year, month } = partsOf(today);
+  const thisMonth = addMonths(toIso(year, month, 1), 0, paymentDay);
+  return addMonths(thisMonth, thisMonth >= today ? -1 : 0, paymentDay);
+}
 
 export function annuityPayment(principalMinor: number, rate: number, months: number): number {
   if (months <= 1) return Math.round(principalMinor * (1 + rate));

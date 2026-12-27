@@ -70,6 +70,19 @@ describe('ovozdagi yozuv turi', () => {
     const spoken = parse(text);
     expect([spoken.direction, spoken.person, spoken.item, spoken.date]).toEqual([direction, person, '', null]);
   });
+  it.each<[string, SpokenEntry['direction'], string, boolean]>([
+    ["Alidan 500000 so'm qarz oldim", 'borrowed', 'Ali', false],
+    ["oldin Alidan 500000 so'm qarz olgandim", 'borrowed', 'Ali', true],
+    ["Aliga 500000 so'm qarzim bor", 'borrowed', 'Ali', true],
+    ["Vali akadan 2 million qarzdorman", 'borrowed', 'Vali aka', true],
+    ["Alining 300000 so'm qarzi bor", 'lent', 'Ali', true],
+    ["Ali mendan 300000 so'm qarzdor", 'lent', 'Ali', true],
+    ["eski qarz Dilnozaga 200 dollar bergandim", 'lent', 'Dilnoza', true],
+  ])('eski qarz: %s', (text, direction, person, old) => {
+    const spoken = parse(text);
+    expect([spoken.mode, spoken.direction, spoken.person, spoken.old]).toEqual(['debt', direction, person, old]);
+  });
+  it('qarzni berib qoʻyish yangi qarz emas', () => expect(parse("Aliga qarzimni berdim 200000 so'm").mode).toBe('repay'));
   it('tanish ismni roʻyxatdagidek yozadi', () => expect(parse("nodirbekdan 100 ming qarz oldim", ['Nodirbek']).person).toBe('Nodirbek'));
 });
 

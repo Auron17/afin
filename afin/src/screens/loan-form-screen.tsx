@@ -2,7 +2,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { partsOf } from '@/domain/dates';
-import { interestGrowth, loanStatus } from '@/domain/loan';
+import { interestGrowth, loanStatus, startForRemaining } from '@/domain/loan';
 import { formatShort, groupTyped, parseDecimal, toMinor } from '@/domain/money';
 import type { Compounding, Currency, LoanMethod, LoanTerms, WalletWithBalance } from '@/domain/types';
 import { useWallets } from '@/hooks/queries';
@@ -32,7 +32,7 @@ const PERIODS: readonly { value: Compounding; label: string }[] = [
   { value: 'year', label: 'Har yil' },
 ];
 
-const OUTSIDE = 'outside';
+type LoanAge = 'before' | 'now';
 const isCurrency = (value: string): value is Currency => value === 'UZS' || value === 'USD';
 const wholeNumber = (text: string): string => text.replace(/\D/g, '').slice(0, 3);
 
@@ -79,20 +79,24 @@ function LoanForm({ wallets, onClose }: LoanFormProps) {
   const [method, setMethod] = useState<LoanMethod>('annuity');
   const [compounding, setCompounding] = useState<Compounding>('month');
   const [startOn, setStartOn] = useState(today);
-  const [paymentDay, setPaymentDay] = useState(String(partsOf(today).day));
-  const [walletId, setWalletId] = useState(OUTSIDE);
+  const [paymentDay, setPaymentDay] = useState('');
+  const [age, setAge] = useState<LoanAge>('before');
+  const [walletId, setWalletId] = useState(wallets[0]?.id ?? '');
   const [outsideCurrency, setOutsideCurrency] = useState<Currency>('UZS');
-  const [alreadyPaid, setAlreadyPaid] = useState('');
-  const currency = wallets.find((wallet) => wallet.id === walletId)?.currency ?? outsideCurrency;
+  const old = age === 'before';
+  const currency = old ? outsideCurrency : (wallets.find((wallet) => wallet.id === walletId)?.currency ?? 'UZS');
   const monthly = method === 'annuity' || method === 'differential';
+  const day = Number(paymentDay) || 0;
+  // Oldingi kreditda qolgan qarz va qolgan oylar yoziladi, hisob shu kundan boshlanadi
+  const from = !old ? startOn : monthly && day >= 1 && day <= 31 ? startForRemaining(today, day) : today;
   const terms: LoanTerms = {
     principalMinor: toMinor(parseDecimal(amount) ?? 0),
     rateMilli: Math.round((parseDecimal(rate) ?? -1) * 1000),
     method,
     compounding,
     termMonths: Number(months) || 0,
-    startOn,
-    paymentDay: monthly ? Number(paymentDay) || 0 : partsOf(startOn).day,
+    startOn: from,
+    paymentDay: monthly ? day : partsOf(from).day,
   };
   const ready = terms.principalMinor > 0 && terms.rateMilli >= 0 && terms.rateMilli <= 1_000_000 && terms.termMonths > 0 && terms.termMonths <= 600 && terms.paymentDay >= 1 && terms.paymentDay <= 31;
   const edit = (setter: (value: string) => void, clean: (text: string) => string) => (text: string): void => {
@@ -102,19 +106,20 @@ function LoanForm({ wallets, onClose }: LoanFormProps) {
 
   const save = (): void =>
     run(
-      (db) => createLoan(db, { ...terms, name, currency, walletId: walletId === OUTSIDE ? null : walletId, alreadyPaid: monthly && walletId === OUTSIDE ? Number(alreadyPaid) || 0 : 0 }),
+      (db) => createLoan(db, { ...terms, name, currency, walletId: old ? null : walletId, alreadyPaid: 0 }),
       onClose,
     );
 
   return (
-    <FormScreen title="Yangi kredit" onClose={onClose} right={<GlassButton icon="check" label="Saqlash" tinted disabled={pending} onPress={save} />}>
+    <FormScreen title="Kredit qoʻshish" onClose={onClose} right={<GlassButton icon="check" label="Saqlash" tinted disabled={pending} onPress={save} />}>
       <View style={{ gap: 14 }}>
+        <Segmented<LoanAge> options={[{ value: 'before', label: 'Oldindan bor' }, { value: 'now', label: 'Hozir oldim' }]} value={age} onChange={setAge} />
         <InlineError message={error} />
         <Group>
           <Field label="Nomi" value={name} onChange={setName} placeholder="Ipoteka" />
-          <Field label={`Summa, ${currency === 'UZS' ? 'soʻm' : 'dollar'}`} value={amount} onChange={edit(setAmount, groupTyped)} keyboard="decimal-pad" placeholder="12 000 000" />
+          <Field label={`${old ? 'Qolgan qarz' : 'Summa'}, ${currency === 'UZS' ? 'soʻm' : 'dollar'}`} value={amount} onChange={edit(setAmount, groupTyped)} keyboard="decimal-pad" placeholder="12 000 000" />
           <Field label="Yillik foiz, %" value={rate} onChange={edit(setRate, groupTyped)} keyboard="decimal-pad" placeholder="24" />
-          <Field label="Muddat, oy" value={months} onChange={edit(setMonths, wholeNumber)} keyboard="number-pad" placeholder="12" />
+          <Field label={old ? 'Qolgan oylar' : 'Muddat, oy'} value={months} onChange={edit(setMonths, wholeNumber)} keyboard="number-pad" placeholder="12" />
         </Group>
         <View style={{ gap: 7 }}>
           <Txt size={15} weight="600" color={colors.secondary} heading style={{ paddingHorizontal: 16 }}>Foiz turi</Txt>
@@ -127,20 +132,15 @@ function LoanForm({ wallets, onClose }: LoanFormProps) {
         {method === 'compound' ? <Segmented options={PERIODS} value={compounding} onChange={setCompounding} /> : null}
         {ready ? <Preview terms={terms} currency={currency} /> : null}
         <Group>
-          <DateRow title="Olingan kun" value={startOn} max={today} onChange={setStartOn} />
+          {old ? null : <DateRow title="Olingan kun" value={startOn} max={today} onChange={setStartOn} />}
           {monthly ? <Field label="Toʻlov kuni" value={paymentDay} onChange={edit(setPaymentDay, (text) => wholeNumber(text).slice(0, 2))} keyboard="number-pad" placeholder="5" /> : null}
-          <PickerRow
-            title="Pul qayerga tushdi"
-            value={walletId}
-            onChange={setWalletId}
-            options={[{ value: OUTSIDE, label: 'Oldin olingan', hint: 'Hamyon qoldigʻi oʻzgarmaydi' }, ...wallets.map((wallet) => ({ value: wallet.id, label: wallet.name }))]}
-          />
-          {walletId === OUTSIDE ? (
+          {old ? null : <PickerRow title="Qaysi hamyonga tushdi" value={walletId} onChange={setWalletId} options={wallets.map((wallet) => ({ value: wallet.id, label: wallet.name }))} />}
+          {old ? (
             <PickerRow title="Valyuta" value={outsideCurrency} onChange={(value) => isCurrency(value) && setOutsideCurrency(value)} options={[{ value: 'UZS', label: 'Soʻm' }, { value: 'USD', label: 'Dollar' }]} />
           ) : null}
-          {walletId === OUTSIDE && monthly ? <Field label="Toʻlangan oylar" value={alreadyPaid} onChange={edit(setAlreadyPaid, wholeNumber)} keyboard="number-pad" placeholder="0" /> : null}
         </Group>
-        <Footnote>Kredit kirimga qoʻshilmaydi. Bank kunlarni boshqacha sanashi mumkin, keyin har oy raqamini jadvalda almashtirsangiz boʻladi.</Footnote>
+        <Footnote>{old ? 'Bankdagi hozirgi qoldiqni yozing, foizini qoʻshmang. Hamyondagi pulingiz oʻzgarmaydi.' : 'Pul hamyonga tushadi, lekin kirimga qoʻshilmaydi.'}</Footnote>
+        <Footnote>Bank kunlarni boshqacha sanashi mumkin, keyin har oy raqamini jadvalda almashtirsangiz boʻladi.</Footnote>
       </View>
     </FormScreen>
   );
@@ -149,7 +149,7 @@ function LoanForm({ wallets, onClose }: LoanFormProps) {
 export function LoanFormScreen({ navigation }: NativeStackScreenProps<RootStackParams, 'LoanForm'>) {
   const wallets = useWallets();
   const close = (): void => navigation.goBack();
-  if (wallets.status === 'loading') return <FormScreen title="Yangi kredit" onClose={close}><LoadingState /></FormScreen>;
-  if (wallets.status === 'error') return <FormScreen title="Yangi kredit" onClose={close}><ErrorState message={wallets.message} onRetry={wallets.retry} /></FormScreen>;
+  if (wallets.status === 'loading') return <FormScreen title="Kredit qoʻshish" onClose={close}><LoadingState /></FormScreen>;
+  if (wallets.status === 'error') return <FormScreen title="Kredit qoʻshish" onClose={close}><ErrorState message={wallets.message} onRetry={wallets.retry} /></FormScreen>;
   return <LoanForm wallets={wallets.data} onClose={close} />;
 }

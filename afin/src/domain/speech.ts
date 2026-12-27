@@ -15,6 +15,8 @@ export interface SpokenEntry {
   date: string | null;
   direction: DebtDirection | null;
   person: string;
+  /** Qarz ilovadan oldin olingan yoki berilgan: puli hozirgi hamyonga tegmaydi */
+  old: boolean;
   /** Aytilgan hamyon turi, null: aytilmadi */
   walletKind: WalletKind | null;
   /** Aytilgan nom, tur va valyutaga mos hamyon, null: hech biri aytilmadi yoki mosi yo'q */
@@ -46,7 +48,11 @@ const INCOME_MAYBE = /^(oylig|oylik|maosh|avans|stipendiya|pensiya|nafaqa|bonus|
 const TOOK = /^o'?ldi(m|k|ng)$/;
 const EXPENSE = /^(berdi(m|k|ng)|to'la|sarfla|ishlat|ket(di|ti|gan)|xarajat|xarid|sotib|chiqim|sol(di(m|k|ng)|ib)|tashla(di(m|k|ng)|b)|o'tkaz|o'?ldi(m|k|ng)$)/;
 const REPAID = /^(qaytar|qayt(di|gan)|uz(di|dim|dik|gan)$|to'la)/;
-const FILLER = /^(uchun|pul|pulim|pulni|puldan|orqali|bilan|men|biz|menga|mendan|va|ham|esa|deb|yoz|yozib|yozgin|qo'sh|qo'y|qo'ygin|qarz|qarzga|edi|bo'ldi|jami|taxminan|e+|a+|berdi|bergan|berib|olib|oldi|olgan|yana)$/;
+const FILLER = /^(uchun|pul|pulim|pulni|puldan|orqali|bilan|bor|men|biz|menga|mendan|va|ham|esa|deb|yoz|yozib|yozgin|qo'sh|qo'y|qo'ygin|qarz\S*|edi|bo'ldi|jami|taxminan|e+|a+|berdi|bergan|berib|olib|oldi|olgan|yana)$/;
+/** "Qarzim bor", "qarzdorman": men qarzdorman. "Qarzi bor", "qarzdor": menga qarzdor. Ikkalasida ham pul hozir o'tmagan. */
+const I_OWE = /^qarz(im|imiz|man|miz|dorman|dormiz)$/;
+const OWES_ME = /^qarz(i|lari|dor)$/;
+const BEFORE = /^(eski|oldin|oldingi|oldindan|avval|avvalgi|avvaldan|ilgari|ilgarigi|qolgan|qoldi)$/;
 const DATIVE = "(?:ga|ka|qa|da|dan|ni|ning|lar|larga|larni|im|imga|lik|likka)";
 
 /** Model yangi alifboda yozadi (ş ç ö ğ), ilova matni esa amaldagi lotinda. */
@@ -188,7 +194,7 @@ const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text
 
 /** "bozorlikka" → "bozorlik", "taksiga" → "taksi" */
 function withoutCase(word: string): string {
-  const base = word.replace(/(?:(?<=k)ka|(?<=q)qa|ga|dan|da|ni)$/, '');
+  const base = word.replace(/(?:(?<=k)ka|(?<=q)qa|ga|dan|da|ni|ning)$/, '');
   return base.length >= 3 ? base : word;
 }
 
@@ -197,11 +203,11 @@ function personOf(rest: readonly Token[], people: readonly string[]): string {
     const wanted = plain(name).split(/\s+/);
     const found = rest.some((_, at) => wanted.every((part, i) => {
       const key = rest[at + i]?.key;
-      return key !== undefined && (key === part || (i === wanted.length - 1 && new RegExp(`^${part.replace(/[^\p{L}\p{N}']/gu, '.')}(ga|ka|qa|dan)$`, 'u').test(key)));
+      return key !== undefined && (key === part || (i === wanted.length - 1 && new RegExp(`^${part.replace(/[^\p{L}\p{N}']/gu, '.')}(ga|ka|qa|dan|ning)$`, 'u').test(key)));
     }));
     if (found) return name;
   }
-  const marked = rest.findIndex((token) => /(ga|ka|qa|dan)$/.test(token.key) && token.key !== 'aka' && token.key !== 'uka');
+  const marked = rest.findIndex((token) => /(ga|ka|qa|dan|ning)$/.test(token.key) && token.key !== 'aka' && token.key !== 'uka');
   const words = marked >= 0 ? rest.slice(Math.max(0, marked - 1), marked + 1) : rest.slice(0, 1);
   return upperFirst(words.map((token, i) => (i === words.length - 1 ? withoutCase(token.text) : token.text)).join(' '));
 }
@@ -249,17 +255,19 @@ export function parseSpeech(text: string, today: string, people: readonly string
 
   const debt = has(/^qarz/);
   const spokenMode: SpokenEntry['mode'] = has(/^kredit/) ? 'loan'
-    : debt ? (has(REPAID) ? 'repay' : 'debt')
+    : debt ? (has(REPAID) || has(/^qarz(im|i|imiz)ni$/) ? 'repay' : 'debt')
     : has(INCOME_SURE) ? 'income'
     : has(EXPENSE) && !(has(INCOME_MAYBE) && has(TOOK)) ? 'expense'
     : has(INCOME_MAYBE) ? 'income'
     : null;
 
-  const rest = tokens.filter((token) => !token.used && !FILLER.test(token.key) && !currencyOf(token.key)
+  const rest = tokens.filter((token) => !token.used && !(debt && BEFORE.test(token.key)) && !FILLER.test(token.key) && !currencyOf(token.key)
     && !EXPENSE.test(token.key) && !/^(tush(di|gan)|keldi|kirim)/.test(token.key));
   // "Kartaga 100 ming soldim": nima uchunligi aytilmagan, pul o'zining hamyoniga o'tgan
   const mode = spokenMode === 'expense' && rest.length === 0 && has(/^(karta|plastik|naqd)\S*ga$/) ? 'transfer' : spokenMode;
   const direction: DebtDirection | null = mode !== 'debt' ? null
+    : has(I_OWE) ? 'borrowed'
+    : has(OWES_ME) ? 'lent'
     : has(/^mendan$/) ? 'lent'
     : has(/^menga$/) ? 'borrowed'
     : has(/^berdi(m|k|ng)/) ? 'lent'
@@ -279,6 +287,7 @@ export function parseSpeech(text: string, today: string, people: readonly string
     date,
     direction,
     person: mode === 'debt' ? personOf(rest, people) : '',
+    old: mode === 'debt' && (has(I_OWE) || has(OWES_ME) || has(BEFORE)),
     ...wallet,
   };
 }

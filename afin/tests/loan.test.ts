@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { interestGrowth, loanStatus, prepaymentEffect, splitPayment } from '@/domain/loan';
+import { interestGrowth, loanStatus, prepaymentEffect, splitPayment, startForRemaining } from '@/domain/loan';
 import type { LoanPayment, LoanTerms } from '@/domain/types';
 
 const som = (minor: number): number => Math.round(minor / 100);
@@ -88,6 +88,20 @@ describe('chekka holatlar', () => {
     const s = loanStatus(t, [{ id: 'a', period: 1, paidOn: '2026-02-10', penaltyMinor: 0, ...split }]);
     expect(s.schedule).toHaveLength(12);
     expect(s.schedule[11]!.balanceAfterMinor).toBe(0);
+  });
+  it.each([
+    ['2026-12-27', 5, '2027-01-05'],
+    ['2026-12-27', 28, '2026-12-28'],
+    ['2026-12-27', 27, '2026-12-27'],
+    ['2027-01-30', 31, '2027-01-31'],
+    ['2027-02-10', 31, '2027-02-28'],
+    ['2027-03-01', 31, '2027-03-31'],
+  ])('oldingi kredit: %s da, har oy %i-kuni', (today, paymentDay, nextDue) => {
+    const startOn = startForRemaining(today, paymentDay);
+    const status = loanStatus({ principalMinor: 1_200_000_00, rateMilli: 0, method: 'annuity', compounding: 'month', termMonths: 12, startOn, paymentDay });
+    expect(startOn <= today).toBe(true);
+    expect(status.next?.dueOn).toBe(nextDue);
+    expect([status.remainingPrincipalMinor, status.schedule.length]).toEqual([1_200_000_00, 12]);
   });
   it('foizsiz kredit', () => {
     const s = loanStatus(terms({ rateMilli: 0 }));

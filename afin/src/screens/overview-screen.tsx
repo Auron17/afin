@@ -86,6 +86,7 @@ function OverviewBody({ data, hidden, today }: OverviewBodyProps) {
         <View style={{ marginTop: 16 }}>
           <Group>
             <Row title="Hamyondagi pulni kiriting" subtitle="Naqd va kartada hozir qancha borligini yozing" height={64} titleWeight="600" accessory="forward" onPress={() => nav.navigate('Wallets')} />
+            <Row title="Oldingi qarz va kreditlar" subtitle="Bor boʻlsa, hozir qancha qolganini yozing" height={64} titleWeight="600" accessory="forward" onPress={openDebts} />
             <Row title="Birinchi xarajatni yozing" subtitle="Summa va toifa yetarli" height={64} titleWeight="600" accessory="forward" onPress={() => nav.navigate('Entry', {})} />
           </Group>
         </View>

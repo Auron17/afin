@@ -5,7 +5,7 @@ import { amountTextToMinor, minorToAmountText, pressAmountKey } from '@/domain/a
 import { capitalize } from '@/domain/dates';
 import { formatShort, toMinor } from '@/domain/money';
 import { parseSpeech } from '@/domain/speech';
-import type { Category, DebtDirection, WalletWithBalance } from '@/domain/types';
+import type { Category, Currency, DebtDirection, WalletWithBalance } from '@/domain/types';
 import { useCategories, useEntry, useLoans, usePeople, useWallets } from '@/hooks/queries';
 import { useAction } from '@/hooks/use-action';
 import { useSpeech } from '@/hooks/use-speech';
@@ -40,7 +40,11 @@ const DIRECTIONS: readonly { value: DebtDirection; label: string }[] = [
   { value: 'borrowed', label: 'Qarz oldim' },
 ];
 
-const OUTSIDE = 'outside';
+type DebtAge = 'now' | 'before';
+const CURRENCIES: readonly { value: Currency; label: string }[] = [
+  { value: 'UZS', label: 'Soʻm' },
+  { value: 'USD', label: 'Dollar' },
+];
 
 interface PeopleChipsProps {
   people: readonly { id: string; name: string }[];
@@ -76,9 +80,9 @@ function LoanChoices({ loans, onPay, onCreate }: { loans: readonly LoanDetail[];
           </Group>
         </View>
       ) : (
-        <Footnote>Kreditingiz boʻlsa, bir marta kiriting. Oylik toʻlov va foizni ilova oʻzi hisoblaydi.</Footnote>
+        <Footnote>Kreditingiz boʻlsa, hozir qancha qolganini bir marta kiriting. Oylik toʻlov va foizni ilova oʻzi hisoblaydi.</Footnote>
       )}
-      <Button title="Yangi kredit qoʻshish" variant={open.length > 0 ? 'soft' : 'primary'} onPress={onCreate} />
+      <Button title="Kredit qoʻshish" variant={open.length > 0 ? 'soft' : 'primary'} onPress={onCreate} />
     </View>
   );
 }
@@ -108,7 +112,9 @@ function EntryForm({ entry, initialMode, wallets, categories, people, loans, onC
   const [person, setPerson] = useState('');
   const [outside, setOutside] = useState(false);
   const [dueOn, setDueOn] = useState<string | null>(null);
-  const currency = wallets.find((wallet) => wallet.id === walletId)?.currency ?? 'UZS';
+  const [oldCurrency, setOldCurrency] = useState<Currency>('UZS');
+  const walletCurrency = wallets.find((wallet) => wallet.id === walletId)?.currency ?? 'UZS';
+  const currency = mode === 'debt' && outside ? oldCurrency : walletCurrency;
   const walletOptions = wallets.map((wallet) => ({ value: wallet.id, label: wallet.name }));
 
   const [notice, setNotice] = useState<string | null>(null);
@@ -124,14 +130,14 @@ function EntryForm({ entry, initialMode, wallets, categories, people, loans, onC
     // Har bir gap yangi yozuv: oldingi gapdan qolgan summa, ism yoki sana unga qo'shilib ketmasin
     const next = spoken.mode === 'repay' || spoken.mode === 'transfer' ? mode : (spoken.mode ?? (initialMode === 'loan' ? 'expense' : initialMode));
     // Aytilgan hamyon yoki valyuta yo'q bo'lsa, pul boshqa hamyonga yozilib qolmasin
-    const missing = spoken.walletId === null && (spoken.walletKind !== null || spoken.currency !== null);
+    const missing = !spoken.old && spoken.walletId === null && (spoken.walletKind !== null || spoken.currency !== null);
     const wanted = [spoken.currency === 'USD' ? 'dollar' : null, spoken.walletKind === 'card' ? 'karta' : spoken.walletKind === 'cash' ? 'naqd pul' : null];
     const problem = spoken.mode === 'repay' ? 'Qaytarilgan qarz “Qarz” boʻlimida, oʻsha qarzning ichida yoziladi.'
       : spoken.mode === 'transfer' ? 'Hamyondan hamyonga oʻtgan pul xarajat emas, uni Hamyonlar oynasida oʻtkazma qilib yozing.'
       : missing ? `${capitalize(wanted.filter(Boolean).join(' ') || 'soʻm')} hamyoni yoʻq. Avval uni Hamyonlar oynasida oching.`
       : null;
     // Hamyon aytilmasa va valyuta mos bo'lsa, tanlab qo'yilgani qoladi
-    const chosen = (spoken.walletKind !== null || (spoken.currency !== null && spoken.currency !== currency) ? spoken.walletId : null) ?? walletId;
+    const chosen = (spoken.walletKind !== null || (spoken.currency !== null && spoken.currency !== walletCurrency) ? spoken.walletId : null) ?? walletId;
     setMode(next);
     setAmount(problem === null && spoken.amount > 0 ? minorToAmountText(toMinor(spoken.amount)) : '');
     setItem(next === 'debt' ? '' : spoken.item);
@@ -140,13 +146,15 @@ function EntryForm({ entry, initialMode, wallets, categories, people, loans, onC
     setDate(spoken.date ?? today);
     setDirection(spoken.direction ?? 'lent');
     setPerson(spoken.person);
-    setOutside(false);
+    setOutside(spoken.old);
+    setOldCurrency(spoken.currency ?? 'UZS');
     setDueOn(null);
     setNotice(
       problem ? problem
         : next === 'loan' ? null
         : spoken.amount === 0 ? 'Summa eshitilmadi, uni qoʻlda yozing.'
         : spoken.several ? 'Bir nechta summa aytildi, birinchisi yozildi. Qolganini alohida ayting.'
+        : spoken.old ? 'Oldingi qarz, hamyonga qoʻshilmaydi. Summani tekshirib, saqlang.'
         : `Hamyon: ${wallets.find((one) => one.id === chosen)?.name ?? ''}. Summani tekshirib, saqlang.`,
     );
   };
@@ -233,22 +241,27 @@ function EntryForm({ entry, initialMode, wallets, categories, people, loans, onC
       {mode === 'debt' ? (
         <View style={{ gap: 10 }}>
           <Segmented options={DIRECTIONS} value={direction} onChange={setDirection} />
+          <Segmented<DebtAge>
+            options={[{ value: 'now', label: direction === 'lent' ? 'Hozir berdim' : 'Hozir oldim' }, { value: 'before', label: 'Oldindan bor' }]}
+            value={outside ? 'before' : 'now'}
+            onChange={(value) => setOutside(value === 'before')}
+          />
           <Group>
             <Field label={direction === 'lent' ? 'Kimga' : 'Kimdan'} value={person} onChange={setPerson} placeholder="Ism" />
-            <PickerRow
-              title="Hamyon"
-              value={outside ? OUTSIDE : walletId}
-              onChange={(value) => {
-                setOutside(value === OUTSIDE);
-                if (value !== OUTSIDE) setWalletId(value);
-              }}
-              options={[...walletOptions, { value: OUTSIDE, label: 'Eski qarz', hint: 'Hamyon qoldigʻi oʻzgarmaydi' }]}
-            />
-            <DateRow title="Sana" value={date} max={today} onChange={setDate} />
+            {outside ? (
+              <PickerRow title="Valyuta" value={oldCurrency} onChange={(value) => setOldCurrency(value === 'USD' ? 'USD' : 'UZS')} options={CURRENCIES} />
+            ) : (
+              <PickerRow title={direction === 'lent' ? 'Qaysi hamyondan' : 'Qaysi hamyonga'} value={walletId} onChange={setWalletId} options={walletOptions} />
+            )}
+            <DateRow title={outside ? (direction === 'lent' ? 'Berilgan kun' : 'Olingan kun') : 'Sana'} value={date} max={today} onChange={setDate} />
             <DateRow title="Qachongacha" value={dueOn} min={date} onChange={setDueOn} onClear={() => setDueOn(null)} />
           </Group>
           {person ? null : <PeopleChips people={people} onPick={setPerson} />}
-          <Footnote>{direction === 'lent' ? 'Xarajatga qoʻshilmaydi, “Menga qaytadi”da turadi.' : 'Kirimga qoʻshilmaydi, “Men qaytaraman”da turadi.'}</Footnote>
+          <Footnote>
+            {outside
+              ? 'Hozir qancha qolganini yozing. Hamyondagi pulingiz oʻzgarmaydi.'
+              : direction === 'lent' ? 'Pul hamyondan chiqadi. Xarajatga qoʻshilmaydi, “Menga qaytadi”da turadi.' : 'Pul hamyonga tushadi. Kirimga qoʻshilmaydi, “Men qaytaraman”da turadi.'}
+          </Footnote>
         </View>
       ) : null}
       {entry ? (

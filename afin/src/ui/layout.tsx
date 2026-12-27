@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { useKeyboardOpen } from '@/hooks/use-keyboard-open';
 import { GlassButton } from './controls';
 import { colors } from './theme';
 import { Txt } from './txt';
@@ -85,9 +86,10 @@ interface FormScreenProps {
   footer?: ReactNode;
 }
 
-/** Ma'lumot kiritiladigan alohida sahifa. Pastdagi tugmalar doim ko'rinib turadi. */
+/** Ma'lumot kiritiladigan alohida sahifa. Telefon klaviaturasi ochilsa, pastdagi raqamlar yashirinadi: ikkalasi birga ekranni yopib qo'yadi. */
 export function FormScreen({ title, onClose, right, children, footer }: FormScreenProps) {
   const insets = useSafeAreaInsets();
+  const typing = useKeyboardOpen();
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: colors.background, paddingTop: Math.max(insets.top, 12) + 4 }}>
       <View style={{ paddingHorizontal: 20 }}>
@@ -96,7 +98,7 @@ export function FormScreen({ title, onClose, right, children, footer }: FormScre
       <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 14, paddingBottom: 16 }}>
         {children}
       </ScrollView>
-      {footer ? <View style={{ paddingTop: 6, paddingBottom: Math.max(insets.bottom, 22), gap: 8 }}>{footer}</View> : null}
+      {footer && !typing ? <View style={{ paddingTop: 6, paddingBottom: Math.max(insets.bottom, 22), gap: 8 }}>{footer}</View> : null}
     </KeyboardAvoidingView>
   );
 }
