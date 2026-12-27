@@ -1,6 +1,6 @@
 // Nutqni matnga aylantirish (TinyASR, GPL-3.0) alohida oqimda ishlaydi, ekran qotmaydi. ios/AfinSpeechModule.swift dagi bilan bir xil qoidalar.
-// Telegram serveri 30 MB dan katta faylni olmaydi, shuning uchun model bo'laklarda turadi (afin-bot/build.sh)
-const FILES = [['uz.tzf.gz.aa', 'uz.tzf.gz.ab'], ['silero_vad.onnx.gz']];
+// Telegram serveri katta faylni bera olmaydi (20 MB da xato, 13 MB da yo'q), shuning uchun model bo'laklarda (afin-bot/build.sh)
+const FILES = [['aa', 'ab', 'ac', 'ad', 'ae'].map((part) => `uz.tzf.gz.${part}`), ['silero_vad.onnx.gz']];
 const CACHE = 'afin-ovoz-1';
 const LONGEST = 60 * 16000;
 
