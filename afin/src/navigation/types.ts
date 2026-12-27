@@ -9,6 +9,7 @@ export type RootStackParams = {
   Transfer: { id?: string };
   Wallets: undefined;
   Profile: undefined;
+  Changes: undefined;
   WalletForm: { id?: string };
   Debt: { id: string };
   Repay: { debtId: string };

@@ -2,7 +2,9 @@ import { write } from '@/db/changes';
 import type { Db } from '@/db/driver';
 import { newId, nowStamp } from '@/db/ids';
 import { loanStatus, splitPayment, type BankTotals, type LoanStatus } from '@/domain/loan';
+import { formatMoney } from '@/domain/money';
 import type { Compounding, Currency, Loan, LoanMethod, LoanPayment } from '@/domain/types';
+import { fullDate, logDelete, logEdit } from './change-service';
 import { insertEntry, requireAmount, requireDate, walletCurrency } from './entry-service';
 import { UserError } from './errors';
 
@@ -170,7 +172,7 @@ export async function payLoan(db: Db, draft: LoanPaymentDraft): Promise<void> {
 
 /** Keyingi to'lovni bank jadvalidagi raqamga almashtiradi. null: o'zimizning hisobga qaytaradi. */
 export async function setBankTotal(db: Db, loanId: string, period: number, totalMinor: number | null): Promise<void> {
-  const { status, bank } = await getLoan(db, loanId);
+  const { loan, status, bank } = await getLoan(db, loanId);
   const row = status.schedule.find((item) => item.period === period && item.state !== 'paid');
   if (!row) throw new UserError('Bu oy allaqachon toʻlangan.');
   if (totalMinor !== null && totalMinor < row.interestMinor) throw new UserError('Toʻlov shu oy foizidan kam boʻlmaydi.');
@@ -186,6 +188,8 @@ export async function setBankTotal(db: Db, loanId: string, period: number, total
         period, paidOn: row.dueOn, principalMinor: totalMinor - row.interestMinor, interestMinor: row.interestMinor, penaltyMinor: 0,
       }, 'planned');
     }
+    const next = (await getLoan(db, loanId)).status.schedule.find((item) => item.period === period);
+    await logEdit(db, loan.name, [[`${fullDate(row.dueOn)} toʻlovi`, formatMoney(row.totalMinor, loan.currency), next ? formatMoney(next.totalMinor, loan.currency) : null]]);
   });
 }
 
@@ -197,7 +201,12 @@ export async function undoLastPayment(db: Db, loanId: string): Promise<void> {
   );
   if (!row) throw new UserError('Toʻlov topilmadi.');
   const now = nowStamp();
+  const { loan, payments } = await getLoan(db, loanId);
+  const payment = payments.find((item) => item.id === row.id);
   await write(db, async () => {
+    if (payment) {
+      await logDelete(db, `${loan.name} toʻlovi, ${formatMoney(payment.principalMinor + payment.interestMinor + payment.penaltyMinor, loan.currency)}`, [['Sana', fullDate(payment.paidOn)]]);
+    }
     await db.run('UPDATE loan_payments SET deleted_at = ?, updated_at = ? WHERE id = ?', [now, now, row.id]);
     if (row.entry_id) await db.run('UPDATE entries SET deleted_at = ?, updated_at = ? WHERE id = ?', [now, now, row.entry_id]);
   });
@@ -205,7 +214,9 @@ export async function undoLastPayment(db: Db, loanId: string): Promise<void> {
 
 export async function deleteLoan(db: Db, id: string): Promise<void> {
   const now = nowStamp();
+  const { loan, status } = await getLoan(db, id);
   await write(db, async () => {
+    await logDelete(db, `${loan.name}, ${formatMoney(loan.principalMinor, loan.currency)}`, [['Qolgan qarz', formatMoney(status.remainingPrincipalMinor, loan.currency)], ['Boshlangan kun', fullDate(loan.startOn)]]);
     await db.run('UPDATE entries SET deleted_at = ?, updated_at = ? WHERE loan_id = ? AND deleted_at IS NULL', [now, now, id]);
     await db.run('UPDATE loan_payments SET deleted_at = ?, updated_at = ? WHERE loan_id = ? AND deleted_at IS NULL', [now, now, id]);
     await db.run('UPDATE loans SET deleted_at = ?, updated_at = ? WHERE id = ?', [now, now, id]);

@@ -1,7 +1,7 @@
 import { db, EndpointError } from 'sdk';
 import { sql } from 'sdk/db';
 
-const TABLES = new Set(['wallets', 'categories', 'people', 'debts', 'loans', 'entries', 'loan_payments', 'findings']);
+const TABLES = new Set(['wallets', 'categories', 'people', 'debts', 'loans', 'entries', 'loan_payments', 'findings', 'changes']);
 const MAX_PUSH = 200;
 const PAGE = 300;
 const MAX_ROW = 8000;

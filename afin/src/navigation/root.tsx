@@ -1,6 +1,7 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { ChangesScreen } from '@/screens/changes-screen';
 import { EntryScreen } from '@/screens/entry-screen';
 import { HistoryScreen } from '@/screens/history-screen';
 import { OverviewScreen } from '@/screens/overview-screen';
@@ -42,6 +43,7 @@ export function RootNavigator() {
         <Stack.Screen name="Tabs" component={Tabs} />
         <Stack.Screen name="Wallets" component={WalletsScreen} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
+        <Stack.Screen name="Changes" component={ChangesScreen} />
         <Stack.Screen name="Debt" component={DebtScreen} />
         <Stack.Screen name="Loan" component={LoanScreen} />
         <Stack.Screen name="LoanSchedule" component={LoanScheduleScreen} />

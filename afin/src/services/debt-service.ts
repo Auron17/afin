@@ -1,8 +1,10 @@
 import { write } from '@/db/changes';
 import type { Db } from '@/db/driver';
 import { newId, nowStamp } from '@/db/ids';
+import { formatMoney } from '@/domain/money';
 import type { Currency, DebtDirection, DebtSummary, Flow } from '@/domain/types';
-import { insertEntry, requireAmount, requireDate, walletCurrency } from './entry-service';
+import { fullDate, logDelete, logEdit } from './change-service';
+import { getEntry, insertEntry, requireAmount, requireDate, walletCurrency } from './entry-service';
 import { UserError } from './errors';
 
 interface DebtRow {
@@ -115,6 +117,8 @@ export async function repayDebt(db: Db, draft: RepaymentDraft): Promise<void> {
   });
 }
 
+const debtTitle = (debt: DebtSummary): string => `${debt.personName}, ${debt.direction === 'lent' ? 'berilgan qarz' : 'olingan qarz'} ${formatMoney(debt.amountMinor, debt.currency)}`;
+
 export interface RepaymentRow {
   id: string;
   amountMinor: number;
@@ -133,18 +137,28 @@ export async function listRepayments(db: Db, debt: DebtSummary): Promise<Repayme
 
 export async function deleteRepayment(db: Db, entryId: string): Promise<void> {
   const now = nowStamp();
-  await write(db, () => db.run('UPDATE entries SET deleted_at = ?, updated_at = ? WHERE id = ? AND debt_id IS NOT NULL', [now, now, entryId]));
+  const entry = await getEntry(db, entryId);
+  await write(db, async () => {
+    await logDelete(db, `${entry.personName ?? 'Qarz'}, qaytarilgan pul ${formatMoney(entry.amountMinor, entry.currency)}`, [['Hamyon', entry.walletName], ['Sana', fullDate(entry.occurredOn)]]);
+    await db.run('UPDATE entries SET deleted_at = ?, updated_at = ? WHERE id = ? AND debt_id IS NOT NULL', [now, now, entryId]);
+  });
 }
 
 export async function setDebtDue(db: Db, id: string, dueOn: string | null): Promise<void> {
   if (dueOn) requireDate(dueOn);
-  await write(db, () => db.run('UPDATE debts SET due_on = ?, updated_at = ? WHERE id = ?', [dueOn, nowStamp(), id]));
+  const debt = await getDebt(db, id);
+  await write(db, async () => {
+    await db.run('UPDATE debts SET due_on = ?, updated_at = ? WHERE id = ?', [dueOn, nowStamp(), id]);
+    await logEdit(db, debtTitle(debt), [['Qaytarish kuni', debt.dueOn && fullDate(debt.dueOn), dueOn && fullDate(dueOn)]]);
+  });
 }
 
 /** Qarz bilan birga unga bog'liq hamma yozuv o'chadi, hamyon qoldig'i avvalgi holiga qaytadi. */
 export async function deleteDebt(db: Db, id: string): Promise<void> {
   const now = nowStamp();
+  const debt = await getDebt(db, id);
   await write(db, async () => {
+    await logDelete(db, debtTitle(debt), [['Qaytarilgani', debt.returnedMinor > 0 ? formatMoney(debt.returnedMinor, debt.currency) : null], ['Olingan kun', fullDate(debt.openedOn)]]);
     await db.run('UPDATE entries SET deleted_at = ?, updated_at = ? WHERE debt_id = ? AND deleted_at IS NULL', [now, now, id]);
     await db.run('UPDATE debts SET deleted_at = ?, updated_at = ? WHERE id = ?', [now, now, id]);
   });

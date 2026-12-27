@@ -118,6 +118,12 @@ export function ProfileScreen() {
       {state.session === undefined ? <LoadingState /> : state.session ? <Linked session={state.session} state={state} /> : <NotLinked {...state} />}
       <View style={{ marginTop: 28, gap: 8 }}>
         <Group>
+          <Row title="Oʻzgarishlar tarixi" height={52} accessory="forward" onPress={() => nav.navigate('Changes')} />
+        </Group>
+        <Footnote>Oʻchirilgan va oʻzgartirilgan yozuvlar shu yerda saqlanadi.</Footnote>
+      </View>
+      <View style={{ marginTop: 22, gap: 8 }}>
+        <Group>
           <Row title="Ochiq kod" value="GPL-3.0" height={52} valueColor={colors.secondary} accessory="forward" onPress={() => void Linking.openURL(SOURCE_URL)} />
         </Group>
         <Footnote>Ovozni TinyASR modeli matnga aylantiradi (GPL-3.0). U qurilmangizning oʻzida ishlaydi, ovoz hech qayerga yuborilmaydi.</Footnote>

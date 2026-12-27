@@ -1,5 +1,6 @@
 import type { ReportPeriod } from '@/domain/report';
 import { listCategories } from '@/services/category-service';
+import { listChanges } from '@/services/change-service';
 import { getDebt, listDebts, listPeople, listRepayments } from '@/services/debt-service';
 import { getEntry, listHistory, type HistoryFilter } from '@/services/entry-service';
 import { getLoan, listLoans } from '@/services/loan-service';
@@ -24,6 +25,7 @@ export const useHistory = (filter: HistoryFilter, search: string) =>
 
 export const useEntry = (id: string | undefined) => useQuery(`entry:${id ?? ''}`, async (db) => (id ? getEntry(db, id) : null));
 
+export const useChanges = () => useQuery('changes', listChanges);
 export const useDebts = () => useQuery('debts', listDebts);
 export const usePeople = () => useQuery('people', listPeople);
 export const useLoans = () => useQuery('loans', listLoans);

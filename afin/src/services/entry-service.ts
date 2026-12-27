@@ -2,7 +2,9 @@ import { write } from '@/db/changes';
 import type { Db, SqlValue } from '@/db/driver';
 import { newId, nowStamp } from '@/db/ids';
 import { isValidIso } from '@/domain/dates';
+import { formatMoney } from '@/domain/money';
 import type { Currency, DebtDirection, Entry, EntryKind, Flow } from '@/domain/types';
+import { fullDate, logDelete, logEdit } from './change-service';
 import { UserError } from './errors';
 
 export interface HistoryItem extends Entry {
@@ -150,15 +152,37 @@ export async function walletCurrency(db: Db, walletId: string): Promise<Currency
   return row.currency;
 }
 
+const KIND: Record<EntryKind, string> = { expense: 'Xarajat', income: 'Kirim', transfer: 'Oʻtkazma', debt: 'Qarz', loan: 'Kredit' };
+const money = (item: HistoryItem): string => formatMoney(item.amountMinor, item.currency);
+const received = (item: HistoryItem): string | null => (item.toAmountMinor !== null && item.toCurrency !== item.currency ? formatMoney(item.toAmountMinor, item.toCurrency ?? item.currency) : null);
+export const entryTitle = (item: HistoryItem): string => `${item.item || item.categoryName || KIND[item.kind]}, ${money(item)}`;
+
 async function updateEntry(db: Db, id: string, kinds: EntryKind[], fields: Record<string, SqlValue>): Promise<void> {
   const current = await getEntry(db, id);
   if (!kinds.includes(current.kind)) throw new UserError('Bu yozuv qarz yoki kredit oynasidan oʻzgartiriladi.');
   const names = Object.keys(fields);
-  await write(db, () =>
-    db.run(`UPDATE entries SET ${names.map((name) => `${name} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, [
+  await write(db, async () => {
+    if (fields.deleted_at) {
+      await logDelete(db, entryTitle(current), [
+        ['Turi', KIND[current.kind]], ['Toifa', current.categoryName], ['Hamyon', current.walletName], ['Qayerga', current.toWalletName], ['Sana', fullDate(current.occurredOn)],
+      ]);
+    }
+    await db.run(`UPDATE entries SET ${names.map((name) => `${name} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, [
       ...Object.values(fields), nowStamp(), id,
-    ]),
-  );
+    ]);
+    if (fields.deleted_at) return;
+    const next = await getEntry(db, id);
+    await logEdit(db, entryTitle(current), [
+      ['Turi', KIND[current.kind], KIND[next.kind]],
+      ['Summa', money(current), money(next)],
+      ['Tushgan summa', received(current), received(next)],
+      ['Izoh', current.item, next.item],
+      ['Toifa', current.categoryName, next.categoryName],
+      ['Hamyon', current.walletName, next.walletName],
+      ['Qayerga', current.toWalletName, next.toWalletName],
+      ['Sana', fullDate(current.occurredOn), fullDate(next.occurredOn)],
+    ]);
+  });
 }
 
 export interface CashEntryDraft {

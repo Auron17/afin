@@ -2,7 +2,7 @@ import { write } from '@/db/changes';
 import type { Db, SqlValue } from '@/db/driver';
 import { nowStamp } from '@/db/ids';
 
-const TABLES = ['wallets', 'categories', 'people', 'debts', 'loans', 'entries', 'loan_payments', 'findings'] as const;
+const TABLES = ['wallets', 'categories', 'people', 'debts', 'loans', 'entries', 'loan_payments', 'findings', 'changes'] as const;
 type Table = (typeof TABLES)[number];
 const PUSH_SIZE = 200;
 const CURSOR = 'sync_cursor';

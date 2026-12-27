@@ -31,7 +31,8 @@ Ilova nomi faqat `app.json` dagi `expo.name` da turadi, do'konga chiqarishdan ol
 5. So'm va dollar qo'shilmaydi, alohida ko'rsatiladi: ilovada kurs yo'q.
 6. Hamma jadvalda UUID, `created_at`, `updated_at`, `deleted_at` bor. Yozuv bazadan o'chirilmaydi, `deleted_at` qo'yiladi.
 7. Tenglashadigan jadvaldagi har o'zgarish `updated_at` ni yangilaydi, aks holda ikkinchi qurilmaga bormaydi.
-8. Baza o'zgarsa, `schema.ts` ga yangi migratsiya qo'shiladi, eskisi tahrirlanmaydi.
+8. Pul, qarz, kredit yoki hamyonni o'zgartiradigan yoki o'chiradigan har funksiya `change-service.ts` ga yozadi (Profil → O'zgarishlar tarixi). Tarix o'chirilmaydi.
+9. Baza o'zgarsa, `schema.ts` ga yangi migratsiya qo'shiladi, eskisi tahrirlanmaydi.
 
 Rejadagi jadval nomlari: hamyon = wallets, yozuv = entries, toifa = categories, odam = people, qarz = debts, kredit = loans, kredit_tolov = loan_payments, xulosa = findings. `lugat` toifalash usuli tanlangach qo'shiladi.
 

@@ -1,8 +1,12 @@
 import { write } from '@/db/changes';
 import type { Db } from '@/db/driver';
 import { newId, nowStamp } from '@/db/ids';
+import { currencyLabel, formatMoney } from '@/domain/money';
 import type { Currency, Wallet, WalletKind, WalletWithBalance } from '@/domain/types';
+import { logDelete, logEdit } from './change-service';
 import { UserError } from './errors';
+
+const KIND: Record<WalletKind, string> = { cash: 'Naqd', card: 'Karta' };
 
 interface WalletRow {
   id: string;
@@ -75,11 +79,17 @@ export async function saveWallet(db: Db, draft: WalletDraft): Promise<void> {
   if (!current) throw new UserError('Hamyon topilmadi.');
   if (current.hasEntries && current.currency !== draft.currency) throw new UserError('Yozuvi bor hamyonning valyutasi oʻzgarmaydi.');
   const opening = current.openingMinor + (draft.balanceMinor - current.balanceMinor);
-  await write(db, () =>
-    db.run('UPDATE wallets SET name = ?, kind = ?, currency = ?, opening_minor = ?, updated_at = ? WHERE id = ?', [
+  await write(db, async () => {
+    await db.run('UPDATE wallets SET name = ?, kind = ?, currency = ?, opening_minor = ?, updated_at = ? WHERE id = ?', [
       name, draft.kind, draft.currency, opening, nowStamp(), current.id,
-    ]),
-  );
+    ]);
+    await logEdit(db, `${current.name} hamyoni`, [
+      ['Nomi', current.name, name],
+      ['Turi', KIND[current.kind], KIND[draft.kind]],
+      ['Valyuta', currencyLabel(current.currency), currencyLabel(draft.currency)],
+      ['Qoldiq', formatMoney(current.balanceMinor, current.currency), formatMoney(draft.balanceMinor, draft.currency)],
+    ]);
+  });
 }
 
 export async function deleteWallet(db: Db, id: string): Promise<void> {
@@ -89,5 +99,8 @@ export async function deleteWallet(db: Db, id: string): Promise<void> {
   if (wallet.hasEntries) throw new UserError('Bu hamyonda yozuvlar bor. Avval ularni oʻchiring yoki boshqa hamyonga oʻtkazing.');
   if (wallets.length === 1) throw new UserError('Kamida bitta hamyon qolishi kerak.');
   const now = nowStamp();
-  await write(db, () => db.run('UPDATE wallets SET deleted_at = ?, updated_at = ? WHERE id = ?', [now, now, id]));
+  await write(db, async () => {
+    await logDelete(db, `${wallet.name} hamyoni`, [['Turi', KIND[wallet.kind]], ['Qoldiq', formatMoney(wallet.balanceMinor, wallet.currency)]]);
+    await db.run('UPDATE wallets SET deleted_at = ?, updated_at = ? WHERE id = ?', [now, now, id]);
+  });
 }

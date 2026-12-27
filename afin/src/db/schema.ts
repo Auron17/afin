@@ -67,6 +67,15 @@ const migrations: ((db: Db) => Promise<void>)[] = [
     // Yangi qurilmadagi tegilmagan toifa eski qurilmada o'zgartirilganini bosib ketmasin
     await db.exec("UPDATE categories SET updated_at = '2026-01-01T00:00:00.000Z' WHERE updated_at = created_at");
   },
+  // O'chirilgan va o'zgartirilgan yozuvlar tarixi
+  async (db) => {
+    await db.exec(`CREATE TABLE changes (
+      id TEXT PRIMARY KEY, action TEXT NOT NULL CHECK (action IN ('edit','delete')), title TEXT NOT NULL, lines TEXT NOT NULL,
+      device TEXT NOT NULL, ${COMMON})`);
+    await db.exec('CREATE INDEX changes_by_date ON changes (created_at DESC)');
+    // Eski versiya notanish jadval qatorlarini tashlab o'tgan bo'lishi mumkin: hammasi bir marta qayta olinadi
+    await db.exec("DELETE FROM settings WHERE key = 'sync_cursor'");
+  },
 ];
 
 export async function migrate(db: Db): Promise<void> {
