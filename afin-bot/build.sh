@@ -9,7 +9,7 @@ CI=1 npx expo export -p web --output-dir "$work"
 rm -rf "$root/dist"
 mkdir -p "$root/dist/assets"
 cp -R "$root/web/bot" "$root/dist/bot"
-cp "$root/web/ulash.html" "$root/dist/"
+cp "$root/web/ulash.html" "$root/web/maxfiylik.html" "$root/dist/"
 # Ovoz: dvigatel va model (birinchi marta yuklab olinadi)
 speech="$root/../afin/modules/afin-speech/web"
 model=7a22af6ecb5b28aab96afb92be6b528b079a4d7d

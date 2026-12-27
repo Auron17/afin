@@ -3,7 +3,7 @@ import { sql } from 'sdk/db';
 
 /**
  * input: { keyId? } Kalit belgisini ro'yxatga oladi. Birinchisi qoladi: ikki qurilma bir vaqtda kalit yaratsa, bittasi yutadi.
- * Qaytaradi: ro'yxatdagi belgi va hali ko'chirilmagan ochiq yozuvlar soni.
+ * Qaytaradi: ro'yxatdagi belgi. null: hali kalit yo'q yoki odam serverdagi yozuvlarini o'chirgan.
  */
 export default async function ({ keyId = null }, ctx) {
   const userId = ctx.initData.user.id;
@@ -12,6 +12,5 @@ export default async function ({ keyId = null }, ctx) {
     await db.run(sql`INSERT OR IGNORE INTO vaults (user_id, key_id) VALUES (${userId}, ${keyId})`);
   }
   const vault = await db.get(sql`SELECT key_id FROM vaults WHERE user_id = ${userId}`);
-  const legacy = await db.get(sql`SELECT count(*) AS n FROM rows WHERE user_id = ${userId}`);
-  return { keyId: vault?.key_id ?? null, legacy: legacy?.n ?? 0 };
+  return { keyId: vault?.key_id ?? null };
 }

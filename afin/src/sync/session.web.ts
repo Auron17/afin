@@ -19,7 +19,6 @@ export const isMiniApp = typeof window !== 'undefined' && window.Telegram !== un
 /** Mini App: belgini har ochilishda Telegram'ning o'zi beradi, saqlash kerak emas. */
 export const loadSession = async (): Promise<Session | null> => readSession(window.Telegram?.WebApp.initData ?? '');
 export const saveSession = async (_session: Session, _key: string): Promise<void> => undefined;
-export const clearSession = async (): Promise<void> => undefined;
 export const newLinkNonce = async (): Promise<string> => '';
 export const pendingLinkNonce = async (): Promise<string | null> => null;
 export const forgetLinkNonce = async (): Promise<void> => undefined;
@@ -66,12 +65,13 @@ export async function findKey(session: Session): Promise<string> {
   const saved = await readCloudKey();
   const known = await askVault(session);
   // Yangi kalit faqat server hali hech qanday kalit bilmasa yaratiladi: aks holda eski yozuvlar ochilmay qoladi
-  if (known.keyId) return saved && (await keyIdOf(saved)) === known.keyId ? saved : waitForKey(known.keyId);
-  const key = saved ?? (await newKey());
-  if (!saved) await saveCloudKey(key);
+  if (known) return saved && (await keyIdOf(saved)) === known ? saved : waitForKey(known);
+  // Bulutda qolgan eski kalit qayta ishlatilmaydi: o'chirilgandan keyin boshqa qurilmalar eski holatini yangisi deb o'ylab qolardi
+  const key = await newKey();
+  await saveCloudKey(key);
   const keyId = await keyIdOf(key);
   const registered = await askVault(session, keyId);
-  if (registered.keyId !== keyId) return waitForKey(registered.keyId ?? '');
+  if (registered !== keyId) return waitForKey(registered ?? '');
   // Bir vaqtda ikki qurilma yaratgan bo'lsa, bulutda ro'yxatdan o'tgani qolsin
   if ((await readCloudKey()) !== key) await saveCloudKey(key);
   return key;
@@ -86,6 +86,10 @@ export function loadKey(session: Session): Promise<string> {
   });
   return finding;
 }
+
+export const clearSession = async (): Promise<void> => {
+  finding = null;
+};
 
 /** Afin telefondan "ulash" deb ochgan bo'lsa, so'rov raqami */
 export function askedNonce(): string | null {

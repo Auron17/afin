@@ -6,13 +6,13 @@ import { prepareSample } from '@/preview/sample';
 import { LinkPhoneScreen } from '@/screens/link-phone-screen';
 import { askedNonce, isMiniApp, loadKey, loadSession } from '@/sync/session.web';
 import { readSession } from '@/sync/telegram';
-import { syncAll } from '@/sync/vault';
+import { syncDevice } from '@/sync/vault';
 import { ErrorState } from '@/ui/states';
 
 /** Internet bo'lmasa, saqlangan nusxa bilan ochiladi, tenglashtirish keyin davom etadi. */
 async function restore(db: Db): Promise<void> {
   const session = await loadSession();
-  if (session) await loadKey(session).then((key) => syncAll(db, session, key)).catch(() => undefined);
+  if (session) await syncDevice(db, session, loadKey).catch(() => undefined);
 }
 
 if (isMiniApp) {

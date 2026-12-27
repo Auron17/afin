@@ -1,17 +1,14 @@
 import type { Db } from '@/db/driver';
-import { adoptSyncKey, finishLegacy, legacyState, syncNow, takeLegacy, type SyncCall, type SyncReply } from '@/services/sync-service';
+import { adoptSyncKey, stopSync, syncKey, syncNow, syncStopped, type SyncCall } from '@/services/sync-service';
 import { createCipher, type Cipher, type SealedRow } from './cipher';
 import { post, WrongKey, type Session } from './telegram';
 
-export interface VaultState {
-  /** Serverda birinchi ro'yxatga olingan kalitning belgisi */
-  keyId: string | null;
-  /** Hali shifrlanmagan eski yozuvlar soni */
-  legacy: number;
-}
+/** Odam serverdagi yozuvlarini o'chirgan (shu yoki boshqa qurilmada). O'zi qayta yoqmaguncha hech narsa yuborilmaydi. */
+export class Erased extends Error {}
 
-/** keyId berilsa va server hali kalit bilmasa, shu kalit ro'yxatga olinadi. */
-export const askVault = (session: Session, keyId?: string): Promise<VaultState> => post(session, 'vault', keyId ? { keyId } : {});
+/** Serverda ro'yxatga olingan kalitning belgisi. keyId berilsa va server hali kalit bilmasa, shu kalit ro'yxatga olinadi. */
+export const askVault = async (session: Session, keyId?: string): Promise<string | null> =>
+  (await post<{ keyId: string | null }>(session, 'vault', keyId ? { keyId } : {})).keyId;
 
 const sealedCall = (session: Session, cipher: Cipher): SyncCall => async ({ cursor, push }) => {
   const reply = await post<{ cursor: number; more: boolean; rows: SealedRow[] }>(session, 'box', {
@@ -29,19 +26,38 @@ let ready: { initData: string; key: string; cipher: Cipher } | null = null;
 export async function syncAll(db: Db, session: Session, key: string): Promise<void> {
   if (ready?.initData === session.initData && ready.key === key) return syncNow(db, sealedCall(session, ready.cipher));
   const cipher = await createCipher(key);
-  const vault = await askVault(session, cipher.keyId);
-  if (vault.keyId !== cipher.keyId) throw new WrongKey();
+  // Kalitni faqat Mini App ro'yxatga oladi (findKey). Bu yerda olinsa, o'chirilgan yozuvlar eski kalit bilan qaytib kelardi
+  if ((await askVault(session)) !== cipher.keyId) throw new WrongKey();
   await adoptSyncKey(db, cipher.keyId);
-  const call = sealedCall(session, cipher);
-  // Ochiq yozuv faqat bir marta va shifrlangan ombor hali bo'sh paytda olinadi: aks holda server istagan payt soxta yozuv
-  // qo'shib yubora olardi. Ko'chirishni boshqa qurilma boshlagan bo'lsa, uni o'sha tugatadi.
-  if (vault.legacy > 0 && (await legacyState(db, cipher.keyId)) === null && (await call({ cursor: 0, push: [] })).cursor === 0) {
-    await takeLegacy(db, cipher.keyId, (cursor) => post<SyncReply>(session, 'legacy', { cursor }));
-  }
-  await syncNow(db, call);
-  // Hammasi shifrlangan holda yetib borgach, ochiq nusxasi serverdan o'chiriladi
-  if ((await legacyState(db, cipher.keyId)) === 'taken') await post(session, 'legacy', { purge: true });
-  await finishLegacy(db, cipher.keyId);
+  await syncNow(db, sealedCall(session, cipher));
   ready = { initData: session.initData, key, cipher };
   return undefined;
+}
+
+async function refuseErased(db: Db, session: Session): Promise<void> {
+  if (await syncStopped(db)) throw new Erased();
+  // Bu qurilma oldin tenglashgan, server esa kalitni bilmaydi: demak boshqa qurilmada o'chirilgan
+  if ((await syncKey(db)) === null || (await askVault(session)) !== null) return;
+  ready = null;
+  await stopSync(db);
+  throw new Erased();
+}
+
+/** Ulangan qurilmaning odatdagi tenglashtirishi */
+export async function syncDevice(db: Db, session: Session, loadKey: (session: Session) => Promise<string>): Promise<void> {
+  // loadKey'dan oldin: Mini App kalit topmasa, yangisini ro'yxatga olib qo'yadi
+  if (ready?.initData !== session.initData || (await syncStopped(db))) await refuseErased(db, session);
+  try {
+    await syncAll(db, session, await loadKey(session));
+  } catch (error) {
+    if (error instanceof WrongKey) await refuseErased(db, session);
+    throw error;
+  }
+}
+
+/** Serverdagi hamma yozuvni butunlay o'chiradi. Shu qurilmadagilari qoladi. */
+export async function eraseServer(db: Db, session: Session): Promise<void> {
+  await post(session, 'erase', {});
+  ready = null;
+  await stopSync(db);
 }

@@ -3,17 +3,17 @@ import { AppState, Linking } from 'react-native';
 import { onDataChange } from '@/db/changes';
 import { useDb } from '@/db/provider';
 import { errorText, UserError } from '@/services/errors';
-import { setSyncOwner, syncOwner } from '@/services/sync-service';
+import { resumeSync, setSyncOwner, syncOwner, syncStopped } from '@/services/sync-service';
 import { openLink } from './cipher';
 import { clearSession, forgetLinkNonce, isMiniApp, loadKey, loadSession, newLinkNonce, pendingLinkNonce, saveSession } from './session';
 import { askLinkUrl, readLinkCode, readReturnUrl, SessionExpired, WrongKey, type Session } from './telegram';
-import { syncAll } from './vault';
+import { Erased, eraseServer, syncAll, syncDevice } from './vault';
 
 const EVERY_MS = 20_000;
 const AFTER_WRITE_MS = 800;
 
-/** locked: shifr kaliti topilmadi yoki mos emas */
-export type SyncStatus = 'syncing' | 'done' | 'offline' | 'expired' | 'locked';
+/** locked: shifr kaliti topilmadi yoki mos emas. erased: serverdagi yozuvlar o'chirilgan, qayta yoqilmaguncha to'xtagan */
+export type SyncStatus = 'syncing' | 'done' | 'offline' | 'expired' | 'locked' | 'erased';
 
 export interface SyncState {
   /** undefined: hali o'qilmadi, null: Telegram'ga ulanmagan */
@@ -31,6 +31,10 @@ export interface SyncState {
   linking: boolean;
   linkError: string | null;
   unlink: () => Promise<void>;
+  /** Serverdagi hamma yozuvni butunlay o'chiradi va tenglashtirishni to'xtatadi */
+  erase: () => Promise<void>;
+  /** Mini App: o'chirilgandan keyin qayta yoqish. Telefonda buning o'rniga qayta ulanadi */
+  resume: () => Promise<void>;
 }
 
 const SyncContext = createContext<SyncState | null>(null);
@@ -47,7 +51,16 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     loadSession().then(setSession, () => setSession(null));
     syncOwner(db).then((owner) => setWasLinked(owner !== null), () => undefined);
+    syncStopped(db).then((stopped) => stopped && setStatus('erased'), () => undefined);
   }, [db]);
+
+  const stop = useCallback(async () => {
+    await clearSession();
+    setLastAt(null);
+    setStatus('erased');
+    // Mini App'da hisob Telegram'ning o'zidan keladi, telefonda esa ulanish uziladi
+    if (!isMiniApp) setSession(null);
+  }, []);
 
   const sync = useCallback(() => {
     if (!session) return;
@@ -58,8 +71,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     }
     running.current = true;
     setStatus('syncing');
-    loadKey(session)
-      .then((key) => syncAll(db, session, key))
+    syncDevice(db, session, loadKey)
       .then(
         () => {
           setStatus('done');
@@ -67,7 +79,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         },
         (error: unknown) => {
           again.current = false;
+          if (error instanceof Erased) return stop();
           setStatus(error instanceof SessionExpired ? 'expired' : error instanceof WrongKey ? 'locked' : 'offline');
+          return undefined;
         },
       )
       .finally(() => {
@@ -77,9 +91,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           sync();
         }
       });
-  }, [db, session]);
+  }, [db, session, stop]);
 
-  const stopped = status === 'expired' || status === 'locked';
+  const stopped = status === 'expired' || status === 'locked' || status === 'erased';
   useEffect(() => {
     if (!session || stopped) return undefined;
     let soon: ReturnType<typeof setTimeout> | undefined;
@@ -114,6 +128,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         throw new UserError(error instanceof SessionExpired || error instanceof WrongKey ? 'Kod eskirgan. Botdan yangi kod oling.' : 'Serverga ulanib boʻlmadi. Internetni tekshiring.');
       }
       await setSyncOwner(db, next.user.id);
+      await resumeSync(db);
       await saveSession(next, key);
       setWasLinked(true);
       setStatus('done');
@@ -164,7 +179,25 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     setLastAt(null);
   }, []);
 
-  const value = useMemo(() => ({ session, wasLinked, status, lastAt, sync, link, askLink, linking, linkError, unlink }), [session, wasLinked, status, lastAt, sync, link, askLink, linking, linkError, unlink]);
+  const erase = useCallback(async () => {
+    if (!session) return;
+    try {
+      await eraseServer(db, session);
+    } catch (error) {
+      throw new UserError(error instanceof SessionExpired ? 'Ulanish eskirgan. Qayta ulab, keyin oʻchiring.' : 'Oʻchirib boʻlmadi. Internetni tekshirib, qayta urinib koʻring.');
+    }
+    await stop();
+  }, [db, session, stop]);
+
+  const resume = useCallback(async () => {
+    await resumeSync(db);
+    setStatus('syncing');
+  }, [db]);
+
+  const value = useMemo(
+    () => ({ session, wasLinked, status, lastAt, sync, link, askLink, linking, linkError, unlink, erase, resume }),
+    [session, wasLinked, status, lastAt, sync, link, askLink, linking, linkError, unlink, erase, resume],
+  );
   return <SyncContext value={value}>{children}</SyncContext>;
 }
 

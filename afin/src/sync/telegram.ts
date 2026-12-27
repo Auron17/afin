@@ -68,6 +68,8 @@ export function readLinkCode(code: string): { session: Session; key: string } | 
 export const askLinkUrl = (nonce: string): string => `https://t.me/afinhamyonbot?start=ulash_${nonce}`;
 export const returnUrl = (sealed: string): string => `${SERVER_URL}/ulash#c=${encodeURIComponent(sealed)}`;
 
+export const PRIVACY_URL = `${SERVER_URL}/maxfiylik`;
+
 /** Havoladagi shifrlangan kod */
 export function readReturnUrl(url: string): string | null {
   const query = /^afin:\/\/ulash\/?\?(.+)$/.exec(url)?.[1];
@@ -86,7 +88,7 @@ interface Answer<T> {
   parameters?: { code?: string };
 }
 
-export async function post<T>(session: Session, endpoint: 'vault' | 'box' | 'legacy', input: object): Promise<T> {
+export async function post<T>(session: Session, endpoint: 'vault' | 'box' | 'erase', input: object): Promise<T> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
   try {

@@ -8,7 +8,7 @@ const PUSH_SIZE = 200;
 const CURSOR = 'sync_cursor';
 const OWNER = 'sync_user';
 const KEY = 'sync_key';
-const LEGACY = 'sync_legacy';
+const OFF = 'sync_off';
 
 type RowData = Record<string, SqlValue>;
 
@@ -109,36 +109,25 @@ async function forgetSent(db: Db): Promise<void> {
   await db.run('DELETE FROM settings WHERE key = ?', [CURSOR]);
 }
 
+/** Shu qurilma oxirgi marta qaysi kalit bilan tenglashgan */
+export const syncKey = (db: Db): Promise<string | null> => readSetting(db, KEY);
+
+/** Serverdagi yozuvlar o'chirilgan: odam o'zi qayta yoqmaguncha tenglashtirilmaydi */
+export const syncStopped = async (db: Db): Promise<boolean> => (await readSetting(db, OFF)) !== null;
+export const stopSync = (db: Db): Promise<void> =>
+  db.transaction(async () => {
+    await forgetSent(db);
+    await db.run('DELETE FROM settings WHERE key = ?', [KEY]);
+    await saveSetting(db, OFF, '1');
+  });
+export const resumeSync = (db: Db): Promise<void> => db.run('DELETE FROM settings WHERE key = ?', [OFF]);
+
 /** Kalit birinchi marta ishlatilsa, serverda shu kalit bilan hali hech narsa yo'q: hamma yozuv qaytadan yuboriladi. */
 export async function adoptSyncKey(db: Db, keyId: string): Promise<void> {
   if ((await readSetting(db, KEY)) === keyId) return;
   await db.transaction(async () => {
     await forgetSent(db);
     await saveSetting(db, KEY, keyId);
-  });
-}
-
-/**
- * Ochiq yozuvlarni ko'chirish holati. taken: olingan, hali hammasi shifrlab yuborilmagan. done: tugagan, shundan keyin
- * bu qurilma serverdan shifrlanmagan yozuv qabul qilmaydi.
- */
-export async function legacyState(db: Db, keyId: string): Promise<'taken' | 'done' | null> {
-  const saved = await readSetting(db, LEGACY);
-  return saved === `taken:${keyId}` ? 'taken' : saved === `done:${keyId}` ? 'done' : null;
-}
-export const finishLegacy = (db: Db, keyId: string): Promise<void> => saveSetting(db, LEGACY, `done:${keyId}`);
-
-/** Shifrlashdan oldingi ochiq yozuvlarni oladi. Keyingi syncNow ularni ham shifrlab yuboradi. */
-export async function takeLegacy(db: Db, keyId: string, page: (cursor: number) => Promise<SyncReply>): Promise<void> {
-  const rows: SyncReply['rows'] = [];
-  for (let next = await page(0); ; next = await page(next.cursor)) {
-    rows.push(...next.rows);
-    if (!next.more) break;
-  }
-  await write(db, async () => {
-    await applyRows(db, rows);
-    await forgetSent(db);
-    await saveSetting(db, LEGACY, `taken:${keyId}`);
   });
 }
 

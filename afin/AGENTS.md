@@ -20,7 +20,7 @@ Ilova nomi faqat `app.json` dagi `expo.name` da turadi, do'konga chiqarishdan ol
 - `src/ui`: umumiy qismlar. Shisha faqat `glass.tsx` orqali: iOS 26+ da haqiqiy Liquid Glass, `glass.web.tsx` brauzerdagi taqlidi. Shisha ustiga `opacity` qo'yilmaydi. `src/screens`: ekranlar. `src/navigation`: yo'llar
 - `modules/afin-speech`: ovozdan matnga (TinyASR, qurilmaning o'zida). iOS: `ios/`, dvigatel va model `ios/build-tinyasr.sh` bilan olinadi. Mini App: `web/`, WASM va modelni `afin-bot/build.sh` oladi. Ikkalasining qoidalari bir xil bo'lsin. Android ilovasi va Expo Go'da modul `null`, mikrofon tugmasi ko'rinmaydi
 - `src/domain/speech.ts`: aytilgan gapni summa, tur, toifa, odam va sanaga ajratadi. Ovoz faqat formani to'ldiradi, saqlashni odam bosadi
-- `src/sync`: Telegram hisobi va tenglashtirish. Mini App ham shu kodning brauzer versiyasi (`index.web.tsx`), server va bot `../afin-bot` da. Yozuvlar qurilmada shifrlanadi (`cipher.ts`), kalit Mini App'da Telegram CloudStorage'dan olinadi (`session.web.ts`), telefonga ulash kodi bilan o'tadi. Kalit hech qachon serverga yuborilmaydi va logga yozilmaydi. Server qoidalari `afin-bot/tgcloud/endpoints/box.js` da, `sync.js` va `rows` jadvali faqat eski versiyalar uchun
+- `src/sync`: Telegram hisobi va tenglashtirish. Mini App ham shu kodning brauzer versiyasi (`index.web.tsx`), server va bot `../afin-bot` da. Yozuvlar qurilmada shifrlanadi (`cipher.ts`), kalit Mini App'da Telegram CloudStorage'dan olinadi (`session.web.ts`), telefonga ulash kodi bilan o'tadi. Kalit hech qachon serverga yuborilmaydi va logga yozilmaydi. Server qoidalari `afin-bot/tgcloud/endpoints/box.js` da. `erase.js` odamning serverdagi hamma yozuvini o'chiradi: shundan keyin hamma qurilma to'xtaydi, qayta yoqilsa yangi kalit yaratiladi. `rows` jadvali bo'sh, ishlatilmaydi
 - `src/preview`: namuna yozuvlar. Telefon ilovasiga kirmaydi
 
 ## Hisob qoidalari (buzilmaydi)
@@ -30,7 +30,7 @@ Ilova nomi faqat `app.json` dagi `expo.name` da turadi, do'konga chiqarishdan ol
 4. Komissiya summaning ustiga yechiladi va "Komissiya" xarajati bo'ladi (qarz va o'tkazmada ham). Keshbek kirim emas, o'sha xarajatni kamaytiradi.
 5. Pul butun son: tiyin yoki sent. Kasr son saqlanmaydi.
 6. So'm va dollar qo'shilmaydi, alohida ko'rsatiladi: ilovada kurs yo'q.
-7. Hamma jadvalda UUID, `created_at`, `updated_at`, `deleted_at` bor. Yozuv bazadan o'chirilmaydi, `deleted_at` qo'yiladi.
+7. Hamma jadvalda UUID, `created_at`, `updated_at`, `deleted_at` bor. Yozuv qurilmadagi bazadan o'chirilmaydi, `deleted_at` qo'yiladi. Serverdagi nusxani esa odam butunlay o'chira oladi (`erase.js`).
 8. Tenglashadigan jadvaldagi har o'zgarish `updated_at` ni yangilaydi, aks holda ikkinchi qurilmaga bormaydi.
 9. Pul, qarz, kredit yoki hamyonni o'zgartiradigan yoki o'chiradigan har funksiya `change-service.ts` ga yozadi (Profil → O'zgarishlar tarixi). Tarix o'chirilmaydi.
 10. Baza o'zgarsa, `schema.ts` ga yangi migratsiya qo'shiladi, eskisi tahrirlanmaydi.

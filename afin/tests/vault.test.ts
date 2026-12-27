@@ -5,30 +5,30 @@ import { createDebt } from '@/services/debt-service';
 import { listHistory, saveCashEntry } from '@/services/entry-service';
 import { listWallets } from '@/services/wallet-service';
 import { createCipher, keyIdOf, newKey } from '@/sync/cipher';
-import { findKey } from '@/sync/session.web';
+import { clearSession, findKey, loadKey } from '@/sync/session.web';
 import { readSession, WrongKey, type Session } from '@/sync/telegram';
-import { syncAll } from '@/sync/vault';
+import { Erased, eraseServer, syncAll, syncDevice } from '@/sync/vault';
+import { resumeSync } from '@/services/sync-service';
 import { freshDb, S } from './helpers';
 
 const TODAY = '2026-12-27';
 type Row = { id: string; updatedAt: string; data: string; seq: number };
-type Input = { keyId?: string; cursor?: number; push?: Row[]; purge?: boolean };
+type Input = { keyId?: string; cursor?: number; push?: Row[] };
 
-/** afin-bot/tgcloud/endpoints: vault.js, box.js, legacy.js qoidalari */
+/** afin-bot/tgcloud/endpoints: vault.js, box.js, erase.js qoidalari */
 class FakeServer {
   keyId: string | null = null;
   box = new Map<string, Row>();
-  legacy: { tbl: string; id: string; data: Record<string, unknown> }[] = [];
   seq = 0;
-  handle(endpoint: string, { keyId, cursor = 0, push = [], purge }: Input): object {
+  handle(endpoint: string, { keyId, cursor = 0, push = [] }: Input): object {
     if (endpoint === 'vault') {
       this.keyId ??= keyId ?? null;
-      return { ok: true, result: { keyId: this.keyId, legacy: this.legacy.length } };
+      return { ok: true, result: { keyId: this.keyId } };
     }
-    if (endpoint === 'legacy') {
-      const rows = purge ? [] : this.legacy;
-      if (purge) this.legacy = [];
-      return { ok: true, result: { cursor: 0, more: false, rows } };
+    if (endpoint === 'erase') {
+      this.keyId = null;
+      this.box.clear();
+      return { ok: true, result: { erased: true } };
     }
     if (!this.keyId || keyId !== this.keyId) return { ok: false, error_type: 'ENDPOINT_ERROR', parameters: { code: 'WRONG_KEY' } };
     for (const row of push) if ((this.box.get(row.id)?.updatedAt ?? '') < row.updatedAt) this.box.set(row.id, { ...row, seq: (this.seq += 1) });
@@ -51,6 +51,12 @@ const spend = async (db: Db, item: string): Promise<void> => {
 const items = async (db: Db): Promise<string[]> => (await listHistory(db, 'all', '')).map((row) => row.item || (row.personName ?? '')).sort();
 
 let server: FakeServer;
+/** Mini App ro'yxatga olib qo'ygan kalit */
+const knownKey = async (): Promise<string> => {
+  const key = await newKey();
+  server.keyId = await keyIdOf(key);
+  return key;
+};
 beforeEach(() => {
   server = new FakeServer();
   vi.stubGlobal('fetch', async (url: string, init: { body: string }) => new Response(JSON.stringify(server.handle(url.split('/').at(-1) ?? '', JSON.parse(init.body) as Input))));
@@ -59,7 +65,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('shifrlangan tenglashtirish', () => {
   it('ikkala qurilma yozuvlarni oʻqiydi, server esa hech narsani oʻqiy olmaydi', async () => {
-    const [phone, mini, key] = [await freshDb(), await freshDb(), await newKey()];
+    const [phone, mini, key] = [await freshDb(), await freshDb(), await knownKey()];
     await spend(phone, 'Maxfiy non');
     await createDebt(phone, { direction: 'lent', personName: 'Dilnoza', amountMinor: S(777_000), currency: 'UZS', walletId: null, occurredOn: TODAY, dueOn: null });
     await syncAll(phone, newSession(), key);
@@ -75,50 +81,8 @@ describe('shifrlangan tenglashtirish', () => {
     }
   });
 
-  it('eski ochiq yozuvlar koʻchadi va serverdan oʻchadi', async () => {
-    const [old, mini, key] = [await freshDb(), await freshDb(), await newKey()];
-    await spend(old, 'Eski non');
-    for (const tbl of ['wallets', 'entries']) {
-      for (const data of await old.all<{ id: string }>(`SELECT * FROM ${tbl}`)) server.legacy.push({ tbl, id: data.id, data });
-    }
-    await syncAll(mini, newSession(), key);
-    expect(await items(mini)).toEqual(['Eski non']);
-    expect(server.legacy).toEqual([]);
-    const other = await freshDb();
-    await syncAll(other, newSession(), key);
-    expect(await items(other)).toEqual(['Eski non']);
-  });
-
-  it('shifrlangunga qadar uzilib qolsa, ochiq nusxa oʻchmaydi va keyingi safar davom etadi', async () => {
-    const [old, mini, key] = [await freshDb(), await freshDb(), await newKey()];
-    await spend(old, 'Eski non');
-    for (const tbl of ['wallets', 'entries']) for (const data of await old.all<{ id: string }>(`SELECT * FROM ${tbl}`)) server.legacy.push({ tbl, id: data.id, data });
-    const handle = server.handle.bind(server);
-    server.handle = (endpoint, input) => (endpoint === 'box' && input.push?.length ? { ok: false, error_type: 'internet' } : handle(endpoint, input));
-    await expect(syncAll(mini, newSession(), key)).rejects.toThrow();
-    expect(server.legacy.length).toBeGreaterThan(0);
-    server.handle = handle;
-    await syncAll(mini, newSession(), key);
-    expect(server.legacy).toEqual([]);
-    expect(server.box.size).toBeGreaterThan(0);
-    expect(await items(mini)).toEqual(['Eski non']);
-  });
-
-  it('koʻchirish tugagach, server qoʻshgan ochiq yozuv qabul qilinmaydi', async () => {
-    const [mini, fresh, forged, key] = [await freshDb(), await freshDb(), await freshDb(), await newKey()];
-    await spend(mini, 'Haqiqiy');
-    await syncAll(mini, newSession(), key);
-    await spend(forged, 'Soxta');
-    for (const tbl of ['wallets', 'entries']) for (const data of await forged.all<{ id: string }>(`SELECT * FROM ${tbl}`)) server.legacy.push({ tbl, id: data.id, data });
-    await syncAll(mini, newSession(), key);
-    // Yangi qurilma ham: shifrlangan omborda yozuv bor, demak ko'chirish allaqachon bo'lgan
-    await syncAll(fresh, newSession(), key);
-    expect(await items(mini)).toEqual(['Haqiqiy']);
-    expect(await items(fresh)).toEqual(['Haqiqiy']);
-  });
-
   it('avval ochiq tenglashgan telefon qayta ulanganda yozuvini yoʻqotmaydi', async () => {
-    const [phone, mini, key] = [await freshDb(), await freshDb(), await newKey()];
+    const [phone, mini, key] = [await freshDb(), await freshDb(), await knownKey()];
     await spend(phone, 'Telefondagi');
     await phone.run("INSERT INTO settings (key, value) VALUES ('sync_cursor', '500')");
     await phone.run("INSERT INTO synced (tbl, id, updated_at) SELECT 'entries', id, updated_at FROM entries");
@@ -130,7 +94,7 @@ describe('shifrlangan tenglashtirish', () => {
 
   it('boshqa kalit bilan hech narsa yuborilmaydi', async () => {
     const [mini, stranger] = [await freshDb(), await freshDb()];
-    await syncAll(mini, newSession(), await newKey());
+    await syncAll(mini, newSession(), await knownKey());
     const before = server.box.size;
     await spend(stranger, 'Begona');
     await expect(syncAll(stranger, newSession(), await newKey())).rejects.toBeInstanceOf(WrongKey);
@@ -181,6 +145,39 @@ describe('kalitni Telegram bulutida saqlash', () => {
     expect(saved).toBe(key);
     expect(server.keyId).toBe(await keyIdOf(key));
     expect(await findKey(newSession())).toBe(key);
+  });
+  it('serverdan oʻchirilgach, boshqa qurilma yozuvlarni qaytarib yubormaydi, qayta yoqilsa hammasi yangi kalit bilan ketadi', async () => {
+    const [mini, phone] = [await freshDb(), await freshDb()];
+    await spend(mini, 'Non');
+    await clearSession();
+    await syncDevice(mini, newSession(), loadKey);
+    const old = saved;
+    const phoneSession = newSession();
+    await syncDevice(phone, phoneSession, async () => old);
+    await spend(phone, 'Benzin');
+
+    await eraseServer(mini, newSession());
+    await clearSession();
+    // Telefon buni hali bilmaydi va shu ochilishda tekshirilgan kalit bilan yubormoqchi bo'ladi
+    await expect(syncDevice(phone, phoneSession, async () => old)).rejects.toBeInstanceOf(Erased);
+    await expect(syncDevice(phone, newSession(), async () => old)).rejects.toBeInstanceOf(Erased);
+    await expect(syncDevice(mini, newSession(), loadKey)).rejects.toBeInstanceOf(Erased);
+    expect([server.keyId, server.box.size]).toEqual([null, 0]);
+    expect(await items(phone)).toEqual(['Benzin', 'Non']);
+
+    await resumeSync(mini);
+    await syncDevice(mini, newSession(), loadKey);
+    expect(saved).not.toBe(old);
+    await resumeSync(phone);
+    await syncAll(phone, newSession(), saved);
+    await syncDevice(mini, newSession(), loadKey);
+    expect(await items(mini)).toEqual(['Benzin', 'Non']);
+  });
+  it('oʻchirilganini bilmagan telefon eski kalitni qayta roʻyxatga olmaydi', async () => {
+    const [phone, key] = [await freshDb(), await knownKey()];
+    server.handle('erase', {});
+    await expect(syncAll(phone, newSession(), key)).rejects.toBeInstanceOf(WrongKey);
+    expect(server.keyId).toBeNull();
   });
   it('ikki qurilma bir vaqtda ochsa ham bitta kalit qoladi', async () => {
     const [one, two] = await Promise.all([findKey(newSession()), findKey(newSession())]);

@@ -35,7 +35,7 @@ export default async function ({ keyId, cursor = 0, push = [] }, ctx) {
       INSERT INTO box (user_id, id, updated_at, data, seq)
       SELECT ${userId}, j.value ->> 'id', j.value ->> 'updatedAt', j.value ->> 'data',
         (SELECT COALESCE(MAX(seq), 0) FROM box WHERE user_id = ${userId}) + j.key + 1
-      FROM json_each(${batch}) AS j WHERE true
+      FROM json_each(${batch}) AS j WHERE EXISTS (SELECT 1 FROM vaults WHERE user_id = ${userId} AND key_id = ${keyId})
       ON CONFLICT (user_id, id) DO UPDATE SET updated_at = excluded.updated_at, data = excluded.data, seq = excluded.seq
       WHERE excluded.updated_at > box.updated_at`);
     // Serverdagisi yangiroq bo'lgan yozuvlar qaytariladi: qurilma ularni avval ko'rgan bo'lishi mumkin.

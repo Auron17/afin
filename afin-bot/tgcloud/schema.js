@@ -1,6 +1,6 @@
 import { table, integer, text, primaryKey, index } from 'sdk/db';
 
-// Eski, shifrlanmagan ombor. Yangi yozuv tushmaydi: odam birinchi marta yangi versiyani ochganda box'ga ko'chadi va o'chadi.
+// Eski, shifrlanmagan ombor. 2026-12-27 da hammasi box'ga ko'chib bo'shadi, endi hech narsa yozmaydi va o'qimaydi.
 export const rows = table('rows', {
   userId:    integer('user_id').notNull(),
   tbl:       text('tbl').notNull(),
