@@ -7,6 +7,8 @@ import { sql } from 'sdk/db';
  */
 export default async function ({ keyId = null }, ctx) {
   const userId = ctx.initData.user.id;
+  // O'chirish (erase.js) yarmida uzilgan bo'lsa, qoldig'i shu yerda tozalanadi: kalitsiz yozuv hech kimga kerak emas
+  await db.run(sql`DELETE FROM box WHERE user_id = ${userId} AND NOT EXISTS (SELECT 1 FROM vaults WHERE user_id = ${userId})`);
   if (keyId !== null) {
     if (typeof keyId !== 'string' || !/^[0-9a-f]{32}$/.test(keyId)) throw new EndpointError('Kalit belgisi notoʻgʻri', { code: 'BAD_INPUT' });
     await db.run(sql`INSERT OR IGNORE INTO vaults (user_id, key_id) VALUES (${userId}, ${keyId})`);
