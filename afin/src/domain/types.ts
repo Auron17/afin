@@ -42,6 +42,10 @@ export interface Entry {
   toAmountMinor: number | null;
   categoryId: string | null;
   item: string;
+  /** Hamyondan summaga qo'shimcha yechilgan komissiya */
+  feeMinor: number;
+  /** Hamyonga qaytgan keshbek, xarajatni kamaytiradi */
+  cashbackMinor: number;
   occurredOn: string;
   debtId: string | null;
   loanId: string | null;

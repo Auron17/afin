@@ -1,5 +1,5 @@
 import type { Db } from '@/db/driver';
-import { CATEGORY_SEEDS, INTEREST_CATEGORY_ID } from '@/db/seed';
+import { CATEGORY_SEEDS, FEE_CATEGORY_ID, INTEREST_CATEGORY_ID } from '@/db/seed';
 import type { Category, CategoryNature } from '@/domain/types';
 
 interface CategoryRow {
@@ -25,8 +25,8 @@ export async function listCategories(db: Db): Promise<Category[]> {
   }));
 }
 
-/** Kredit foizi qo'lda tanlanmaydi, kredit to'lovidan o'zi hisoblanadi. */
-export const isPickable = (category: Category): boolean => category.id !== INTEREST_CATEGORY_ID;
+/** Kredit foizi va komissiya qo'lda tanlanmaydi, to'lovning o'zidan hisoblanadi. */
+export const isPickable = (category: Category): boolean => category.id !== INTEREST_CATEGORY_ID && category.id !== FEE_CATEGORY_ID;
 
 /** Ovozdan topilgan toifa: seed'dagi tartib raqami bo'yicha ID. */
 export const seedCategoryId = (position: number | null): string | null => (position === null ? null : (CATEGORY_SEEDS[position - 1]?.id ?? null));

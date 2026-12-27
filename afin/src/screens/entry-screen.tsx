@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { amountTextToMinor, minorToAmountText, pressAmountKey } from '@/domain/amount-input';
 import { capitalize } from '@/domain/dates';
-import { formatShort, toMinor } from '@/domain/money';
+import { parseExtra } from '@/domain/extra';
+import { formatMoney, formatShort, toMinor } from '@/domain/money';
 import { parseSpeech } from '@/domain/speech';
 import type { Category, Currency, DebtDirection, WalletWithBalance } from '@/domain/types';
 import { useCategories, useEntry, useLoans, usePeople, useWallets } from '@/hooks/queries';
@@ -18,6 +19,7 @@ import type { LoanDetail } from '@/services/loan-service';
 import { AmountDisplay } from '@/ui/amount-display';
 import { CategoryPicker } from '@/ui/category-picker';
 import { ConfirmDelete } from '@/ui/confirm-delete';
+import { ExtraField } from '@/ui/extra-field';
 import { Button, GlassButton, Segmented } from '@/ui/controls';
 import { Avatar, Tile } from '@/ui/icon';
 import { Keypad } from '@/ui/keypad';
@@ -115,6 +117,20 @@ function EntryForm({ entry, initialMode, wallets, categories, people, loans, onC
   const [oldCurrency, setOldCurrency] = useState<Currency>('UZS');
   const walletCurrency = wallets.find((wallet) => wallet.id === walletId)?.currency ?? 'UZS';
   const currency = mode === 'debt' && outside ? oldCurrency : walletCurrency;
+  const [fee, setFee] = useState(entry ? minorToAmountText(entry.feeMinor) : '');
+  const [cashback, setCashback] = useState(entry ? minorToAmountText(entry.cashbackMinor) : '');
+  const amountMinor = amountTextToMinor(amount);
+  const byCard = wallets.find((wallet) => wallet.id === walletId)?.kind === 'card';
+  // Naqd pulda komissiya ham, keshbek ham bo'lmaydi, shuning uchun qatorlar kartada chiqadi
+  const showExtras = byCard || fee !== '' || cashback !== '';
+  const feeMinor = parseExtra(fee, amountMinor);
+  const cashbackMinor = parseExtra(cashback, amountMinor);
+  const extrasNote = feeMinor || cashbackMinor
+    ? [
+        `Hamyondan ${formatMoney(amountMinor + (feeMinor ?? 0), currency)} yechiladi`,
+        cashbackMinor ? `${formatMoney(cashbackMinor, currency)} keshbek qaytadi` : null,
+      ].filter(Boolean).join(', ') + '.'
+    : null;
   const walletOptions = wallets.map((wallet) => ({ value: wallet.id, label: wallet.name }));
 
   const [notice, setNotice] = useState<string | null>(null);
@@ -138,6 +154,8 @@ function EntryForm({ entry, initialMode, wallets, categories, people, loans, onC
       : null;
     // Hamyon aytilmasa va valyuta mos bo'lsa, tanlab qo'yilgani qoladi
     const chosen = (spoken.walletKind !== null || (spoken.currency !== null && spoken.currency !== walletCurrency) ? spoken.walletId : null) ?? walletId;
+    const spokenMinor = toMinor(spoken.amount);
+    const said = (label: string, text: string): string => (text ? `${label} ${formatShort(parseExtra(text, spokenMinor) ?? 0, spoken.currency ?? walletCurrency)}. ` : '');
     setMode(next);
     setAmount(problem === null && spoken.amount > 0 ? minorToAmountText(toMinor(spoken.amount)) : '');
     setItem(next === 'debt' ? '' : spoken.item);
@@ -149,24 +167,27 @@ function EntryForm({ entry, initialMode, wallets, categories, people, loans, onC
     setOutside(spoken.old);
     setOldCurrency(spoken.currency ?? 'UZS');
     setDueOn(null);
+    setFee(spoken.fee);
+    setCashback(spoken.cashback);
     setNotice(
       problem ? problem
         : next === 'loan' ? null
         : spoken.amount === 0 ? 'Summa eshitilmadi, uni qoʻlda yozing.'
         : spoken.several ? 'Bir nechta summa aytildi, birinchisi yozildi. Qolganini alohida ayting.'
         : spoken.old ? 'Oldingi qarz, hamyonga qoʻshilmaydi. Summani tekshirib, saqlang.'
-        : `Hamyon: ${wallets.find((one) => one.id === chosen)?.name ?? ''}. Summani tekshirib, saqlang.`,
+        : `${spoken.unknownWallet ? `“${spoken.unknownWallet}” nomli hamyon yoʻq. ` : ''}Hamyon: ${wallets.find((one) => one.id === chosen)?.name ?? ''}. ${said('Komissiya', spoken.fee)}${said('Keshbek', spoken.cashback)}${spoken.extraUnheard ? `${spoken.extraUnheard} qanchaligi eshitilmadi, pastda yozing.` : 'Summani tekshirib, saqlang.'}`,
     );
   };
   const speech = useSpeech(fillFrom);
 
   const save = (): void => {
-    const amountMinor = amountTextToMinor(amount);
+    // NaN: matni tushunarsiz, xizmat buni odamga aytadi
+    const extras = { feeMinor: feeMinor ?? NaN, cashbackMinor: cashbackMinor ?? NaN };
     run(
       (db) =>
         mode === 'debt'
-          ? createDebt(db, { direction, personName: person, amountMinor, currency, walletId: outside ? null : walletId, occurredOn: date, dueOn })
-          : saveCashEntry(db, { id: entry?.id ?? null, kind: mode === 'income' ? 'income' : 'expense', amountMinor, walletId, categoryId, item, occurredOn: date }),
+          ? createDebt(db, { direction, personName: person, amountMinor, currency, walletId: outside ? null : walletId, feeMinor: extras.feeMinor, occurredOn: date, dueOn })
+          : saveCashEntry(db, { id: entry?.id ?? null, kind: mode === 'income' ? 'income' : 'expense', amountMinor, walletId, categoryId, item, ...extras, occurredOn: date }),
       onClose,
     );
   };
@@ -235,9 +256,12 @@ function EntryForm({ entry, initialMode, wallets, categories, people, loans, onC
         <Group>
           <Field label={mode === 'expense' ? 'Nima uchun' : 'Qayerdan'} value={item} onChange={setItem} placeholder={mode === 'expense' ? 'Bozorlik' : 'Oylik'} />
           <PickerRow title="Hamyon" value={walletId} onChange={setWalletId} options={walletOptions} />
+          {mode === 'expense' && showExtras ? <ExtraField label="Komissiya" value={fee} onChange={setFee} amountMinor={amountMinor} currency={currency} /> : null}
+          {mode === 'expense' && showExtras ? <ExtraField label="Keshbek" value={cashback} onChange={setCashback} amountMinor={amountMinor} currency={currency} /> : null}
           <DateRow title="Sana" value={date} max={today} onChange={setDate} />
         </Group>
       ) : null}
+      {mode === 'expense' && extrasNote ? <View style={{ marginTop: 7 }}><Footnote>{extrasNote}</Footnote></View> : null}
       {mode === 'debt' ? (
         <View style={{ gap: 10 }}>
           <Segmented options={DIRECTIONS} value={direction} onChange={setDirection} />
@@ -253,6 +277,7 @@ function EntryForm({ entry, initialMode, wallets, categories, people, loans, onC
             ) : (
               <PickerRow title={direction === 'lent' ? 'Qaysi hamyondan' : 'Qaysi hamyonga'} value={walletId} onChange={setWalletId} options={walletOptions} />
             )}
+            {direction === 'lent' && !outside && showExtras ? <ExtraField label="Komissiya" value={fee} onChange={setFee} amountMinor={amountMinor} currency={currency} /> : null}
             <DateRow title={outside ? (direction === 'lent' ? 'Berilgan kun' : 'Olingan kun') : 'Sana'} value={date} max={today} onChange={setDate} />
             <DateRow title="Qachongacha" value={dueOn} min={date} onChange={setDueOn} onClear={() => setDueOn(null)} />
           </Group>

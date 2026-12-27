@@ -27,12 +27,13 @@ Ilova nomi faqat `app.json` dagi `expo.name` da turadi, do'konga chiqarishdan ol
 1. Qarz berish xarajat emas, qarz yoki kredit olish daromad emas.
 2. Kredit to'lovining faqat foizi va jarimasi xarajat, asosiy qismi majburiyatni kamaytiradi.
 3. Sof holat = hamyonlar + menga qarzlar − mening qarzlarim − kredit qoldig'i.
-4. Pul butun son: tiyin yoki sent. Kasr son saqlanmaydi.
-5. So'm va dollar qo'shilmaydi, alohida ko'rsatiladi: ilovada kurs yo'q.
-6. Hamma jadvalda UUID, `created_at`, `updated_at`, `deleted_at` bor. Yozuv bazadan o'chirilmaydi, `deleted_at` qo'yiladi.
-7. Tenglashadigan jadvaldagi har o'zgarish `updated_at` ni yangilaydi, aks holda ikkinchi qurilmaga bormaydi.
-8. Pul, qarz, kredit yoki hamyonni o'zgartiradigan yoki o'chiradigan har funksiya `change-service.ts` ga yozadi (Profil → O'zgarishlar tarixi). Tarix o'chirilmaydi.
-9. Baza o'zgarsa, `schema.ts` ga yangi migratsiya qo'shiladi, eskisi tahrirlanmaydi.
+4. Komissiya summaning ustiga yechiladi va "Komissiya" xarajati bo'ladi (qarz va o'tkazmada ham). Keshbek kirim emas, o'sha xarajatni kamaytiradi.
+5. Pul butun son: tiyin yoki sent. Kasr son saqlanmaydi.
+6. So'm va dollar qo'shilmaydi, alohida ko'rsatiladi: ilovada kurs yo'q.
+7. Hamma jadvalda UUID, `created_at`, `updated_at`, `deleted_at` bor. Yozuv bazadan o'chirilmaydi, `deleted_at` qo'yiladi.
+8. Tenglashadigan jadvaldagi har o'zgarish `updated_at` ni yangilaydi, aks holda ikkinchi qurilmaga bormaydi.
+9. Pul, qarz, kredit yoki hamyonni o'zgartiradigan yoki o'chiradigan har funksiya `change-service.ts` ga yozadi (Profil → O'zgarishlar tarixi). Tarix o'chirilmaydi.
+10. Baza o'zgarsa, `schema.ts` ga yangi migratsiya qo'shiladi, eskisi tahrirlanmaydi.
 
 Rejadagi jadval nomlari: hamyon = wallets, yozuv = entries, toifa = categories, odam = people, qarz = debts, kredit = loans, kredit_tolov = loan_payments, xulosa = findings. `lugat` toifalash usuli tanlangach qo'shiladi.
 

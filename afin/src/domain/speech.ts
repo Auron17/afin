@@ -19,6 +19,13 @@ export interface SpokenEntry {
   old: boolean;
   /** Aytilgan hamyon turi, null: aytilmadi */
   walletKind: WalletKind | null;
+  /** Aytilgan komissiya va keshbek: "1%" yoki so'mda "1000", bo'sh: aytilmadi */
+  fee: string;
+  cashback: string;
+  /** Komissiya yoki keshbek aytilgan, lekin raqami eshitilmagan */
+  extraUnheard: 'Komissiya' | 'Keshbek' | null;
+  /** Aytilgan, lekin ro'yxatda yo'q bank yoki karta nomi: "Uzum" */
+  unknownWallet: string | null;
   /** Aytilgan nom, tur va valyutaga mos hamyon, null: hech biri aytilmadi yoki mosi yo'q */
   walletId: string | null;
 }
@@ -46,7 +53,7 @@ const INCOME_SURE = /^(tush(di|gan)|keldi|kirim|daromad|foyda|sotdim|sotdik|topd
 const INCOME_MAYBE = /^(oylig|oylik|maosh|avans|stipendiya|pensiya|nafaqa|bonus|mukofot)/;
 // Model "oldim" ni ba'zan "o'ldim" yoki "olding" deb eshitadi
 const TOOK = /^o'?ldi(m|k|ng)$/;
-const EXPENSE = /^(berdi(m|k|ng)|to'la|sarfla|ishlat|ket(di|ti|gan)|xarajat|xarid|sotib|chiqim|sol(di(m|k|ng)|ib)|tashla(di(m|k|ng)|b)|o'tkaz|o'?ldi(m|k|ng)$)/;
+const EXPENSE = /^(berdi(m|k|ng)|to'la|sarfla|ishlat|k[ei]t(di|ti|gi|gan)|xarajat|xarid|sotib|chiqim|sol(di(m|k|ng)|ib)|tashla(di(m|k|ng)|b)|o'tkaz|o'?ldi(m|k|ng)$)/;
 const REPAID = /^(qaytar|qayt(di|gan)|uz(di|dim|dik|gan)$|to'la)/;
 const FILLER = /^(uchun|pul|pulim|pulni|puldan|orqali|bilan|bor|men|biz|menga|mendan|va|ham|esa|deb|yoz|yozib|yozgin|qo'sh|qo'y|qo'ygin|qarz\S*|edi|bo'ldi|jami|taxminan|e+|a+|berdi|bergan|berib|olib|oldi|olgan|yana)$/;
 /** "Qarzim bor", "qarzdorman": men qarzdorman. "Qarzi bor", "qarzdor": menga qarzdor. Ikkalasida ham pul hozir o'tmagan. */
@@ -67,6 +74,8 @@ interface Token {
   /** Solishtirish uchun: kichik harf, bitta xil tutuq belgisi */
   key: string;
   used: boolean;
+  /** Hamyon emas, sotib olingan narsa yoki do'kon */
+  goods?: boolean;
 }
 
 const plain = (text: string): string => text.toLowerCase().replace(/[ʻʼ‘’`']/g, "'");
@@ -74,6 +83,10 @@ const plain = (text: string): string => text.toLowerCase().replace(/[ʻʼ‘’`
 function tokenize(text: string): Token[] {
   const spaced = usualSpelling(text)
     .replace(/\$/g, ' $ ')
+    .replace(/%/g, ' foiz ')
+    // Model "bir foiz" ni ba'zan "birfuz" deb qo'shib yozadi
+    .replace(/([a-zʻʼ])f(?:oi|oyi|u)z(?=\P{L}|$)/giu, '$1 foiz')
+    .replace(/(^|\P{L})f(?:oyi|u)z(?=\P{L}|$)/giu, '$1foiz')
     .replace(/(\d)-(?=[a-zA-Z])/g, '$1 ')
     .replace(/(\d)(?=[a-zA-Z])/g, '$1 ')
     // 50.000 va 50,000: mingliklar ajratilgan
@@ -89,6 +102,10 @@ function tokenize(text: string): Token[] {
 function lookup(table: Record<string, number>, key: string): number | undefined {
   return table[key] ?? table[key.replace(/(ga|ni|dan|lik|likka|ta|tasi)$/, '')];
 }
+
+const PERCENT = /^foiz/;
+const FEE = /^(komm?iss?iya|xizmat haqi|ustama)/;
+const CASHBACK = /^(keshb|kashb|kesb|cashb)/;
 
 /** Model "bir yarim million" ni ba'zan "bir yarim 1000000" deb yozadi, shuning uchun raqamli 1000 ham ko'paytuvchi bo'la oladi. */
 const scaleOf = (key: string): number | undefined => lookup(SCALES, key) ?? (/^1(000){1,3}$/.test(key) ? Number(key) : undefined);
@@ -126,7 +143,7 @@ function readNumber(tokens: readonly Token[], from: number): { value: number; to
     if (small !== undefined && part % 10 === 0) part += small;
     else if (ten !== undefined && part % 100 === 0) part += ten;
     else if (/^yuz(ta|ga|lik)?$/.test(key) && part < 10) part = (part || 1) * 100;
-    else if (key === 'yarim' && scaleOf(next) !== undefined) part += 0.5;
+    else if (key === 'yarim' && (scaleOf(next) !== undefined || PERCENT.test(next))) part += 0.5;
     else if (key === 'yarim' && part === 0 && scale !== Infinity) total += scale / 2;
     else if (big !== undefined && big < scale) {
       total += (part || 1) * big;
@@ -212,32 +229,101 @@ function personOf(rest: readonly Token[], people: readonly string[]): string {
   return upperFirst(words.map((token, i) => (i === words.length - 1 ? withoutCase(token.text) : token.text)).join(' '));
 }
 
+/** Raqamning o'zi, foiz bo'lsa "foiz" so'zi bilan birga nechta so'z egallaydi */
+interface Spoken extends Sum {
+  percent: boolean;
+  end: number;
+}
+
+/**
+ * Komissiya va keshbekni topib, ularning raqamini asosiy summadan ajratadi. Foiz aniqroq belgi, shuning uchun avval u
+ * qaraladi; foizsiz raqam faqat gapda yana bitta summa bo'lsa olinadi ("50 000 so'm, keshbegi 500 so'm").
+ */
+function takeExtras(tokens: Token[], sums: readonly Sum[]): { fee: string; cashback: string; unheard: SpokenEntry['extraUnheard']; rest: Sum[] } {
+  let free: Spoken[] = sums.map((sum) => {
+    const percent = PERCENT.test(tokens[sum.to]?.key ?? '');
+    return { ...sum, percent, end: percent ? sum.to + 1 : sum.to };
+  });
+  const found = { fee: '', cashback: '' };
+  const named = new Set<'fee' | 'cashback'>();
+  const take = (sum: Spoken, kind: 'fee' | 'cashback'): void => {
+    free = free.filter((other) => other !== sum);
+    for (let at = sum.from; at < sum.end; at += 1) (tokens[at] as Token).used = true;
+    found[kind] ||= `${String(sum.value).replace('.', ',')}${sum.percent ? '%' : ''}`;
+  };
+  tokens.forEach((token, index) => {
+    const kind = FEE.test(token.key) ? 'fee' : CASHBACK.test(token.key) ? 'cashback' : null;
+    if (!kind) return;
+    token.used = true;
+    named.add(kind);
+    // Raqam nomidan oldin ("1% komissiya") yoki keyin ("komissiyasi 1%"), orada ko'pi bilan bitta so'z
+    const gap = (sum: Spoken): number => (sum.end <= index ? index - sum.end : sum.from - index - 1);
+    const near = free.filter((sum) => gap(sum) <= 1);
+    const percent = near.filter((sum) => sum.percent).sort((a, b) => a.from - b.from)[0];
+    const plainSums = free.filter((sum) => !sum.percent);
+    const sum = percent ?? (plainSums.length > 1 ? near.sort((a, b) => a.value - b.value)[0] : undefined);
+    if (sum) take(sum, kind);
+  });
+  // "1% ushladi" komissiya, "1% qaytdi" keshbek
+  const back = tokens.some((token) => /^qayt/.test(token.key));
+  for (const sum of free.filter((one) => one.percent)) take(sum, back ? 'cashback' : 'fee');
+  const unheard = named.has('fee') && !found.fee ? 'Komissiya' : named.has('cashback') && !found.cashback ? 'Keshbek' : null;
+  return { ...found, unheard, rest: free };
+}
+
 const CARD = /^(karta|plastik|uzcard|uzkard|humo|xumo|visa|viza|click|klik|payme|peyme)/;
+/** Hamyon nomi bo'lishi mumkin bo'lgan bank va kartalar */
+const BRANDS: Record<string, RegExp> = { Uzum: /^uzum/, Humo: /^[hx]umo/, Uzcard: /^uz[ck]ard/, Visa: /^vi[sz]a/, Payme: /^p[ae]yme/, Click: /^[ck]li[ck]k?/ };
+const GENERIC = /^(karta|bank|hamyon|naqd|plastik)/;
 const CASH = /^(naqd|naqt|naxt|naxd)/;
 
 /** Hamyon aytilgan so'zlarni belgilaydi: "kartadan", "naqd pulga" yoki hamyonning o'z nomi. */
-function takeWallet(tokens: Token[], wallets: readonly Wallet[], currency: Currency | null): Pick<SpokenEntry, 'walletKind' | 'walletId'> {
+function takeWallet(tokens: Token[], wallets: readonly Wallet[], currency: Currency | null): Pick<SpokenEntry, 'walletKind' | 'walletId' | 'unknownWallet'> {
+  // "Uzum" karta ham, do'kon ham, meva ham bo'ladi: "uzum kartadan" va "uzumdan to'ladim" karta, "uzumdan oldim" va "uzum oldim" xarid
+  const bought = tokens.some((token) => TOOK.test(token.key) || /^sotib/.test(token.key));
+  tokens.forEach((token, i) => {
+    if (!/^uzum/.test(token.key) || GENERIC.test(tokens[i + 1]?.key ?? '')) return;
+    if (bought || token.key === 'uzum') token.goods = true;
+  });
   const fits = wallets.filter((wallet) => currency === null || wallet.currency === currency);
   let named: Wallet | undefined;
+  let best = 0;
   for (const wallet of fits) {
-    const parts = plain(wallet.name).split(/\s+/);
-    const at = tokens.findIndex((_, i) => parts.every((part, j) => {
-      const key = tokens[i + j]?.key;
+    // "Uzum bank" hamyoni "uzumdan" deganda ham taniladi
+    const full = plain(wallet.name).split(/\s+/);
+    const own = full.filter((part) => !GENERIC.test(part));
+    const find = (parts: readonly string[]): number => tokens.findIndex((_, i) => parts.every((part, j) => {
+      const key = tokens[i + j]?.goods ? undefined : tokens[i + j]?.key;
       return key !== undefined && (key === part || (j === parts.length - 1 && key.startsWith(part) && new RegExp(`^${DATIVE}$`).test(key.slice(part.length))));
     }));
-    // "Karta" va "Karta 2" bo'lsa, uzunroq nom aniqroq
-    if (at < 0 || (named && named.name.length >= wallet.name.length)) continue;
+    const whole = find(full);
+    const parts = whole >= 0 || own.length !== 1 ? full : own;
+    const at = whole >= 0 ? whole : own.length === 1 ? find(own) : -1;
+    // "Uzum kartadan": o'z nomi bor hamyon "Karta" dan ustun. "Karta" va "Karta 2" bo'lsa, uzunroq nom aniqroq
+    const exact = (own.length > 0 ? 1000 : 0) + wallet.name.length;
+    if (at < 0 || exact <= best) continue;
+    best = exact;
     named = wallet;
     parts.forEach((_, j) => ((tokens[at + j] as Token).used = true));
   }
   let walletKind: WalletKind | null = named?.kind ?? null;
+  let unknownWallet: string | null = null;
+  for (const [i, token] of tokens.entries()) {
+    if (named && /^bank/.test(token.key)) token.used = true;
+    const brand = token.used || token.goods ? undefined : Object.keys(BRANDS).find((name) => BRANDS[name]?.test(token.key));
+    if (!brand) continue;
+    token.used = true;
+    if (/^bank/.test(tokens[i + 1]?.key ?? '')) (tokens[i + 1] as Token).used = true;
+    walletKind ??= 'card';
+    if (!named) unknownWallet ??= brand;
+  }
   for (const token of tokens) {
     const kind = CARD.test(token.key) ? 'card' : CASH.test(token.key) ? 'cash' : null;
     if (!kind) continue;
     token.used = true;
     walletKind ??= kind;
   }
-  return { walletKind, walletId: (named ?? (walletKind || currency ? fits.find((wallet) => walletKind === null || wallet.kind === walletKind) : undefined))?.id ?? null };
+  return { walletKind, unknownWallet, walletId: (named ?? (walletKind || currency ? fits.find((wallet) => walletKind === null || wallet.kind === walletKind) : undefined))?.id ?? null };
 }
 
 /** Aytilgan gapni yozuv maydonlariga ajratadi. Hech narsani saqlamaydi: natijani odam ko'rib tasdiqlaydi. */
@@ -246,22 +332,24 @@ export function parseSpeech(text: string, today: string, people: readonly string
   const has = (pattern: RegExp): boolean => tokens.some((token) => pattern.test(token.key));
   const date = takeDate(tokens, today);
 
-  const sums = readSums(tokens);
+  const debt = has(/^qarz/);
+  const credit = has(/^kredit/);
+  const { fee, cashback, unheard, rest: sums } = credit ? { fee: '', cashback: '', unheard: null, rest: readSums(tokens) } : takeExtras(tokens, readSums(tokens));
   const money = sums.filter((sum) => sum.currency !== null);
   const best = money[0] ?? sums.reduce<Sum | null>((top, sum) => (top && top.value >= sum.value ? top : sum), null);
   for (const sum of money.length > 0 ? money : best ? [best] : []) for (let at = sum.from; at < sum.to; at += 1) (tokens[at] as Token).used = true;
 
   const wallet = takeWallet(tokens, wallets, best?.currency ?? null);
 
-  const debt = has(/^qarz/);
-  const spokenMode: SpokenEntry['mode'] = has(/^kredit/) ? 'loan'
+  const spokenMode: SpokenEntry['mode'] = credit ? 'loan'
     : debt ? (has(REPAID) || has(/^qarz(im|i|imiz)ni$/) ? 'repay' : 'debt')
     : has(INCOME_SURE) ? 'income'
     : has(EXPENSE) && !(has(INCOME_MAYBE) && has(TOOK)) ? 'expense'
     : has(INCOME_MAYBE) ? 'income'
     : null;
 
-  const rest = tokens.filter((token) => !token.used && !(debt && BEFORE.test(token.key)) && !FILLER.test(token.key) && !currencyOf(token.key)
+  const extras = fee !== '' || cashback !== '';
+  const rest = tokens.filter((token) => !token.used && !(extras && /^(qayt|ushla|olin|yechil)/.test(token.key)) && !(debt && BEFORE.test(token.key)) && !FILLER.test(token.key) && !currencyOf(token.key)
     && !EXPENSE.test(token.key) && !/^(tush(di|gan)|keldi|kirim)/.test(token.key));
   // "Kartaga 100 ming soldim": nima uchunligi aytilmagan, pul o'zining hamyoniga o'tgan
   const mode = spokenMode === 'expense' && rest.length === 0 && has(/^(karta|plastik|naqd)\S*ga$/) ? 'transfer' : spokenMode;
@@ -288,6 +376,9 @@ export function parseSpeech(text: string, today: string, people: readonly string
     direction,
     person: mode === 'debt' ? personOf(rest, people) : '',
     old: mode === 'debt' && (has(I_OWE) || has(OWES_ME) || has(BEFORE)),
+    fee,
+    cashback,
+    extraUnheard: unheard,
     ...wallet,
   };
 }

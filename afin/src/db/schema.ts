@@ -1,5 +1,5 @@
 import type { Db } from './driver';
-import { INTEREST_CATEGORY_ID, seedCategories } from './seed';
+import { CATEGORY_SEEDS, FEE_CATEGORY_ID, INTEREST_CATEGORY_ID, seedCategories } from './seed';
 
 const COMMON = 'created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT';
 
@@ -54,6 +54,31 @@ CREATE VIEW wallet_moves AS
   SELECT to_wallet_id, to_amount_minor FROM entries WHERE kind = 'transfer' AND deleted_at IS NULL;
 `;
 
+/**
+ * amount_minor: to'langan yoki o'tkazilgan summa. fee_minor hamyondan ustiga yechiladi va alohida xarajat (Komissiya).
+ * cashback_minor hamyonga qaytadi va shu xarajatni kamaytiradi, kirim emas.
+ */
+const VIEWS_WITH_EXTRAS = `
+DROP VIEW spending;
+DROP VIEW wallet_moves;
+ALTER TABLE entries ADD COLUMN fee_minor INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE entries ADD COLUMN cashback_minor INTEGER NOT NULL DEFAULT 0;
+CREATE VIEW spending AS
+  SELECT id, occurred_on, currency, amount_minor - cashback_minor AS amount_minor, category_id, item
+  FROM entries WHERE kind = 'expense' AND deleted_at IS NULL
+  UNION ALL
+  SELECT id || ':fee', occurred_on, currency, fee_minor, '${FEE_CATEGORY_ID}', '' FROM entries WHERE fee_minor > 0 AND deleted_at IS NULL
+  UNION ALL
+  SELECT e.id, e.occurred_on, e.currency, p.interest_minor + p.penalty_minor, '${INTEREST_CATEGORY_ID}', e.item
+  FROM loan_payments p JOIN entries e ON e.id = p.entry_id
+  WHERE p.state = 'actual' AND p.deleted_at IS NULL AND e.deleted_at IS NULL AND p.interest_minor + p.penalty_minor > 0;
+CREATE VIEW wallet_moves AS
+  SELECT wallet_id, CASE flow WHEN 'in' THEN amount_minor ELSE -amount_minor END - fee_minor + cashback_minor AS delta_minor
+  FROM entries WHERE wallet_id IS NOT NULL AND deleted_at IS NULL
+  UNION ALL
+  SELECT to_wallet_id, to_amount_minor FROM entries WHERE kind = 'transfer' AND deleted_at IS NULL;
+`;
+
 const migrations: ((db: Db) => Promise<void>)[] = [
   async (db) => {
     await db.exec(VERSION_1);
@@ -74,6 +99,20 @@ const migrations: ((db: Db) => Promise<void>)[] = [
       device TEXT NOT NULL, ${COMMON})`);
     await db.exec('CREATE INDEX changes_by_date ON changes (created_at DESC)');
     // Eski versiya notanish jadval qatorlarini tashlab o'tgan bo'lishi mumkin: hammasi bir marta qayta olinadi
+    await db.exec("DELETE FROM settings WHERE key = 'sync_cursor'");
+  },
+  // Komissiya va keshbek
+  async (db) => {
+    await db.exec(VIEWS_WITH_EXTRAS);
+    const fee = CATEGORY_SEEDS.find((seed) => seed.id === FEE_CATEGORY_ID);
+    if (fee) {
+      const at = '2026-01-01T00:00:00.000Z';
+      await db.run(
+        `INSERT OR IGNORE INTO categories (id, name, icon, color_from, color_to, nature, position, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+        [fee.id, fee.name, fee.icon, fee.from, fee.to, fee.nature, CATEGORY_SEEDS.indexOf(fee), at, at],
+      );
+    }
+    // Eski versiya yangi ustunlarni tashlab o'tgan bo'lishi mumkin: hammasi bir marta qayta olinadi
     await db.exec("DELETE FROM settings WHERE key = 'sync_cursor'");
   },
 ];

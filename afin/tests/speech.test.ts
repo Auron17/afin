@@ -114,6 +114,40 @@ describe('ovozdagi toifa, izoh va sana', () => {
   it('yozuv', () => expect(usualSpelling("Göşt, çoy, tuğ, so'm, sanʼat")).toBe('Goʻsht, choy, tugʻ, soʻm, sanʼat'));
 });
 
+describe('ovozdagi komissiya va keshbek', () => {
+  it.each<[string, number, string, string]>([
+    ["Kartadan Aliga 100000 so'm o'tkazdim bir foiz komissiya bilan", 100_000, '1%', ''],
+    ["Kartadan Aliga 100000 so'm o'tkazdim, Birfuz komissiya bilan.", 100_000, '1%', ''],
+    ["100000 so'm o'tkazdim ikki foyiz komissiya", 100_000, '2%', ''],
+    ["0,2% komissiya bilan 100000 so'm o'tkazdim", 100_000, '0,2%', ''],
+    ["Yarim foiz komissiya bilan 100000 so'm o'tkazdim", 100_000, '0,5%', ''],
+    ["100000 so'm o'tkazdim komissiyasi 1000 so'm", 100_000, '1000', ''],
+    ["100000 so'm o'tkazdim 1% ushladi", 100_000, '1%', ''],
+    ["Uzumdan 100000 so'm to'ladim 1% keshbek qaytdi", 100_000, '', '1%'],
+    ["Bozorlikka 50000 so'm ketdi, keshbegi 500 so'm.", 50_000, '', '500'],
+    ["taksiga 20000 so'm komissiya 1 foiz keshbek 2 foiz", 20_000, '1%', '2%'],
+    ["taksiga 20000 so'm 1 foiz komissiya 2 foiz keshbek", 20_000, '1%', '2%'],
+    ["taksiga 20000 so'm keshbek 2 foiz", 20_000, '', '2%'],
+    ["taksiga 20000 so'm keshbek", 20_000, '', ''],
+    ["Aliga 500000 so'm qarz berdim 1% komissiya", 500_000, '1%', ''],
+    ["24 foizli kreditga 2 million to'ladim", 2_000_000, '', ''],
+  ])('%s', (text, amount, fee, cashback) => {
+    const spoken = parse(text);
+    expect([spoken.amount, spoken.fee, spoken.cashback, spoken.several]).toEqual([amount, fee, cashback, false]);
+  });
+  it('raqami eshitilmasa, aytib qoʻyadi', () => {
+    expect(parse("100000 so'm o'tkazdim komissiyasi bor").extraUnheard).toBe('Komissiya');
+    expect(parse("taksiga 20000 so'm keshbek").extraUnheard).toBe('Keshbek');
+    expect(parse("100000 so'm o'tkazdim 1% komissiya").extraUnheard).toBeNull();
+    expect(parse("100000 so'm o'tkazdim").extraUnheard).toBeNull();
+  });
+  it('izohga aralashmaydi', () => {
+    expect(parse("Bozorlikka 50000 so'm kitgi, keshbegi 500 so'm.").item).toBe('Bozorlik');
+    expect(parse("Bozorlikka 50000 so'm ketdi 1% keshbek qaytdi").item).toBe('Bozorlik');
+    expect(parse("taksiga 20000 so'm berdim komissiyasi 200 so'm").item).toBe('Taksi');
+  });
+});
+
 describe('ovozdagi hamyon', () => {
   const wallet = (id: string, name: string, kind: WalletKind, currency: Currency = 'UZS'): Wallet => ({ id, name, kind, currency, openingMinor: 0 });
   const wallets = [wallet('cash', 'Naqd', 'cash'), wallet('card', 'Karta', 'card'), wallet('humo', 'Humo oylik', 'card'), wallet('usd', 'Dollar', 'cash', 'USD')];
@@ -132,6 +166,19 @@ describe('ovozdagi hamyon', () => {
   ])('%s', (text, id, item) => {
     const result = spoken(text);
     expect([result.walletId, result.item]).toEqual([id, item]);
+  });
+  it.each<[string, string, string | null, string | null, string]>([
+    ["Uzumdan taksiga 20000 so'm to'ladim", 'Uzum', 'uzum', null, 'Taksi'],
+    ["uzum bankdan taksiga 20000 so'm to'ladim", 'Uzum bank', 'uzum', null, 'Taksi'],
+    ["uzumdan taksiga 20000 so'm to'ladim", 'Uzum bank', 'uzum', null, 'Taksi'],
+    ["Uzum kartadan taksiga 20000 so'm berdim", 'Uzum', 'uzum', null, 'Taksi'],
+    ["uzumdan krossovka oldim 300000 so'm", 'Uzum', null, null, 'Uzumdan krossovka'],
+    ["uzum oldim 30000 so'm", 'Uzum', null, null, 'Uzum'],
+    ["uzum kartadan krossovka oldim 300000 so'm", 'Uzum', 'uzum', null, 'Krossovka'],
+    ["Uzumdan taksiga 20000 so'm to'ladim", 'Boshqa', 'card', 'Uzum', 'Taksi'],
+  ])('uzum: %s (%s hamyoni bor)', (text, name, id, unknown, item) => {
+    const result = spoken(text, [wallet('cash', 'Naqd', 'cash'), wallet('card', 'Karta', 'card'), wallet('uzum', name, 'card')]);
+    expect([result.walletKind && result.walletId, result.unknownWallet, result.item]).toEqual([id, unknown, item]);
   });
   it('qarzda hamyon odam ismiga aralashmaydi', () => {
     const result = spoken("kartadan Aliga 500000 so'm qarz berdim");

@@ -14,6 +14,7 @@ const id = (n: number): string => `00000000-0000-4000-8000-0000000000${String(n)
 
 export const INTEREST_CATEGORY_ID = id(9);
 export const OTHER_CATEGORY_ID = id(10);
+export const FEE_CATEGORY_ID = id(11);
 
 /** Rejadagi boshlang'ich toifalar. ID'lar hamma telefonda bir xil, keyin server qo'shilsa mos keladi. */
 export const CATEGORY_SEEDS: readonly CategorySeed[] = [
@@ -27,6 +28,7 @@ export const CATEGORY_SEEDS: readonly CategorySeed[] = [
   { id: id(8), name: 'Aloqa', icon: 'phone', from: '#6C8CFF', to: '#3D5BE0', nature: 'need' },
   { id: INTEREST_CATEGORY_ID, name: 'Kredit foizi', icon: 'percent', from: '#8A80FA', to: '#5B4FE0', nature: 'need' },
   { id: OTHER_CATEGORY_ID, name: 'Boshqa', icon: 'dots', from: '#A9A9B0', to: '#7C7C82', nature: 'want' },
+  { id: FEE_CATEGORY_ID, name: 'Komissiya', icon: 'percent', from: '#9AA7BD', to: '#5F6F8C', nature: 'need' },
 ];
 
 export async function seedCategories(db: Db): Promise<void> {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '@/db/driver';
 import { CATEGORY_SEEDS } from '@/db/seed';
+import { parseExtra } from '@/domain/extra';
 import { createDebt, deleteDebt, listDebts, repayDebt } from '@/services/debt-service';
 import { deleteEntry, listHistory, saveCashEntry, saveTransfer } from '@/services/entry-service';
 import { createLoan, getLoan, payLoan, setBankTotal, undoLastPayment } from '@/services/loan-service';
@@ -30,6 +31,27 @@ describe('kirim, chiqim, oʻtkazma', () => {
     expect(await balances()).toEqual([1_000_000, 5_000_000]);
     expect(await listHistory(db, 'all', '')).toHaveLength(0);
   });
+  it('komissiya ustiga yechiladi, keshbek qaytadi va xarajatni kamaytiradi', async () => {
+    const db = await freshDb();
+    const ids = await setBalances(db, 0, 1_000_000);
+    const base = { id: null, kind: 'expense' as const, amountMinor: S(100_000), walletId: ids.card, categoryId: CATEGORY_SEEDS[0]?.id ?? null, item: 'Bozorlik', occurredOn: TODAY };
+    await saveCashEntry(db, { ...base, feeMinor: S(1_000), cashbackMinor: S(500) });
+    await createDebt(db, { direction: 'lent', personName: 'Ali', amountMinor: S(200_000), currency: 'UZS', walletId: ids.card, feeMinor: S(2_000), occurredOn: TODAY, dueOn: null });
+    await saveTransfer(db, { id: null, fromWalletId: ids.card, toWalletId: ids.cash, amountMinor: S(50_000), toAmountMinor: 0, feeMinor: S(100), occurredOn: TODAY });
+    const { wallets, spentMinor, incomeMinor, totals } = await loadOverview(db, TODAY);
+    expect(wallets.map((wallet) => wallet.balanceMinor)).toEqual([S(50_000), S(1_000_000 - 100_000 - 1_000 + 500 - 200_000 - 2_000 - 50_000 - 100)]);
+    // 99 500 bozorlik + 3 100 komissiya. Qarz va o'tkazmaning o'zi xarajat emas
+    expect([spentMinor, incomeMinor]).toEqual([S(99_500 + 3_100), 0]);
+    expect(totals.UZS.netMinor).toBe(S(1_000_000 - 99_500 - 3_100));
+    const id = (await listHistory(db, 'expense', ''))[0]?.id ?? '';
+    await saveCashEntry(db, { ...base, id });
+    expect((await loadOverview(db, TODAY)).spentMinor).toBe(S(100_000 + 2_100));
+    await expect(saveCashEntry(db, { ...base, cashbackMinor: S(100_001) })).rejects.toThrow('Keshbek');
+    await expect(saveCashEntry(db, { ...base, feeMinor: NaN })).rejects.toThrow('Komissiyani');
+  });
+  it.each([
+    ['1%', 1_000], ['0,2%', 200], ['0,5 %', 500], ['1 500', 1_500], ['', 0], ['bir', null], ['%', null],
+  ])('komissiya matni %s', (text, som) => expect(parseExtra(text, S(100_000))).toBe(som === null ? null : S(som)));
   it('oʻtkazma xarajat ham, kirim ham emas', async () => {
     await saveTransfer(db, { id: null, fromWalletId: ids.card, toWalletId: ids.cash, amountMinor: S(700_000), toAmountMinor: 0, occurredOn: TODAY });
     expect(await balances()).toEqual([1_700_000, 4_300_000]);

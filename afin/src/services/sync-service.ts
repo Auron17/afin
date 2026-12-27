@@ -82,7 +82,8 @@ async function applyRows(db: Db, rows: SyncReply['rows']): Promise<void> {
   for (const { tbl, id, data } of rows) {
     if (!isTable(tbl) || typeof data.updated_at !== 'string') continue;
     const local = await db.first<{ updated_at: string }>(`SELECT updated_at FROM ${tbl} WHERE id = ?`, [id]);
-    if (!local || local.updated_at < data.updated_at) {
+    // Teng bo'lsa ham qo'yiladi: serverdagi nusxada shu versiyada endi qo'shilgan ustunlar bo'lishi mumkin
+    if (!local || local.updated_at <= data.updated_at) {
       let known = columns.get(tbl);
       if (!known) {
         known = (await db.all<{ name: string }>(`PRAGMA table_info(${tbl})`)).map((column) => column.name);

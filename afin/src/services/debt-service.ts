@@ -4,7 +4,7 @@ import { newId, nowStamp } from '@/db/ids';
 import { formatMoney } from '@/domain/money';
 import type { Currency, DebtDirection, DebtSummary, Flow } from '@/domain/types';
 import { fullDate, logDelete, logEdit } from './change-service';
-import { getEntry, insertEntry, requireAmount, requireDate, walletCurrency } from './entry-service';
+import { getEntry, insertEntry, requireAmount, requireDate, requireExtras, walletCurrency } from './entry-service';
 import { UserError } from './errors';
 
 interface DebtRow {
@@ -58,6 +58,8 @@ export interface DebtDraft {
   currency: Currency;
   /** null: pul ilovadan oldin berilgan yoki olingan, hamyon qoldig'iga tegmaydi */
   walletId: string | null;
+  /** Qarz o'tkazilganda bank olgan komissiya */
+  feeMinor?: number;
   occurredOn: string;
   dueOn: string | null;
 }
@@ -78,6 +80,8 @@ async function personId(db: Db, name: string): Promise<string> {
 export async function createDebt(db: Db, draft: DebtDraft): Promise<void> {
   requireAmount(draft.amountMinor);
   requireDate(draft.occurredOn);
+  const feeMinor = draft.walletId && draft.direction === 'lent' ? (draft.feeMinor ?? 0) : 0;
+  requireExtras(draft.amountMinor, feeMinor, 0);
   const name = draft.personName.trim();
   if (!name) throw new UserError('Ismni yozing.');
   if (draft.dueOn && draft.dueOn < draft.occurredOn) throw new UserError('Qaytarish kuni qarz kunidan oldin boʻlmaydi.');
@@ -91,7 +95,7 @@ export async function createDebt(db: Db, draft: DebtDraft): Promise<void> {
     );
     await insertEntry(db, {
       kind: 'debt', flow: openFlow(draft.direction), amountMinor: draft.amountMinor, currency,
-      walletId: draft.walletId, occurredOn: draft.occurredOn, debtId: id,
+      walletId: draft.walletId, feeMinor, occurredOn: draft.occurredOn, debtId: id,
     });
   });
 }

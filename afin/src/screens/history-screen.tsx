@@ -32,7 +32,7 @@ function toSections(items: readonly HistoryItem[], today: string): DaySection[] 
   const byDay = new Map<string, HistoryItem[]>();
   for (const item of items) byDay.set(item.occurredOn, [...(byDay.get(item.occurredOn) ?? []), item]);
   return [...byDay].map(([day, data]) => {
-    const spent = data.reduce((sum, item) => (item.kind === 'expense' && item.currency === 'UZS' ? sum + item.amountMinor : sum), 0);
+    const spent = data.reduce((sum, item) => (item.currency === 'UZS' ? sum + (item.kind === 'expense' ? item.amountMinor - item.cashbackMinor : 0) + item.feeMinor : sum), 0);
     return { title: dayLabel(day, today), spent: spent > 0 ? `${formatAmount(spent)} xarajat` : '', data };
   });
 }
