@@ -1,0 +1,24 @@
+# Expo'da yig'ishga nima yuborilmaydi. Bu fayl .gitignore o'rnini bosadi: git'da yo'q dvigatel va model bu yerda qolishi shart
+# (afin/modules/afin-speech/android/tinyasr va ios/models).
+.git
+.DS_Store
+node_modules/
+.expo/
+dist/
+/app-store/
+/afin-bot/
+/afin/ios/
+/afin/android/
+/afin/modules/afin-speech/ios/TinyASR.xcframework/
+/afin/modules/afin-speech/web/*.gz
+/afin/modules/afin-speech/web/*.wasm
+/afin/modules/afin-speech/android/build/
+/afin/modules/afin-speech/android/.cxx/
+*.jks
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+.env*.local
+AGENTS.local.md

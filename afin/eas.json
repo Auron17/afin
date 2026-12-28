@@ -19,7 +19,10 @@
     },
     "apk": {
       "extends": "production",
-      "distribution": "internal"
+      "distribution": "internal",
+      "android": {
+        "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a"
+      }
     }
   },
   "submit": {
