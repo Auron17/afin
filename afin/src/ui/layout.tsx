@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, useWindowDimensions, View } from 'react-native';
+import { KeyboardAvoidingView, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useKeyboardOpen } from '@/hooks/use-keyboard-open';
@@ -91,7 +91,7 @@ export function FormScreen({ title, onClose, right, children, footer }: FormScre
   const insets = useSafeAreaInsets();
   const typing = useKeyboardOpen();
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: colors.background, paddingTop: Math.max(insets.top, 12) + 4 }}>
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: colors.background, paddingTop: Math.max(insets.top, 12) + 4 }}>
       <View style={{ paddingHorizontal: 20 }}>
         <Header title={title} left={<GlassButton icon="back" label="Orqaga" onPress={onClose} />} right={right} />
       </View>

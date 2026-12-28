@@ -11,6 +11,7 @@ Ilova nomi faqat `app.json` dagi `expo.name` da turadi, do'konga chiqarishdan ol
 - `npm test`: hisob sinovlari. `npm run typecheck`: tiplar
 - `sh preview/build.sh <papka>`: brauzerdagi sinov sahifasi
 - `sh ../chiqarish.sh "nima o'zgardi"`: telefon ilovasi (OTA) va Mini App'ga birga chiqarish. Egasining qoidasi (2026-12-27): ikkalasi doim bir xil bo'lsin, bittasiga alohida chiqarilmaydi
+- `EAS_NO_VCS=1 npx eas-cli build -p android --profile apk`: tanishlarga tarqatiladigan APK (Expo'da yig'iladi, imzo kaliti ham Expo'da turadi). JS o'zgarishlari o'rnatilgan APK'ga ham OTA bilan boradi
 
 ## Papkalar
 - `src/domain`: hisob-kitob. Tarmoq, baza va React'siz sof funksiyalar. Har bir formula sinovli
