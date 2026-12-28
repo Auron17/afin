@@ -24,8 +24,16 @@ for pair in arm64-v8a:aarch64-linux-android armeabi-v7a:armv7-linux-androideabi 
 done
 models=../ios/models
 mkdir -p "$models"
-for name in uz.tzf silero_vad.onnx; do
-  [ -f "$models/$name" ] && continue
-  curl -fL "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/$name.gz" | gunzip > "$models/$name.part"
-  mv "$models/$name.part" "$models/$name"
-done
+# Model aniq versiyadan olinadi va tekshiriladi: manbada almashtirilgan fayl ilovaga tushmasin
+revision=7a22af6ecb5b28aab96afb92be6b528b079a4d7d
+while read -r sum name; do
+  if [ ! -f "$models/$name" ]; then
+    curl -fL "https://huggingface.co/TelegramMessenger/TinyASR/resolve/$revision/models/$name.gz" | gunzip > "$models/$name.part"
+    echo "$sum  $models/$name.part" | shasum -a 256 -c -
+    mv "$models/$name.part" "$models/$name"
+  fi
+  echo "$sum  $models/$name" | shasum -a 256 -c -
+done <<'SUMS'
+1d792a998e99f902e9fb5222efcbf9c0672bcd933f7b547f796dc5e29586058a uz.tzf
+f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31 silero_vad.onnx
+SUMS
