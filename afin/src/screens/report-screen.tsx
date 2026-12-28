@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { capitalize, monthName, monthStart, partsOf } from '@/domain/dates';
+import { isOverLimit, limitLeft } from '@/domain/limit';
 import { formatAmount, formatMoney, formatShort } from '@/domain/money';
 import type { CategoryTotal, ReportPeriod } from '@/domain/report';
 import { useReport } from '@/hooks/queries';
 import { useToday } from '@/hooks/use-today';
 import { useNav } from '@/navigation/types';
+import { isPickable } from '@/services/category-service';
 import type { ReportData } from '@/services/report-service';
 import { Segmented } from '@/ui/controls';
 import { DailyBars, monthTicks } from '@/ui/daily-bars';
@@ -27,12 +29,25 @@ interface CategoryRowProps {
   row: CategoryTotal;
   max: number;
   compare: boolean;
+  /** Oylik chegara faqat oy hisobotida solishtiriladi */
+  limitMinor: number | null;
 }
 
-function CategoryRow({ row, max, compare }: CategoryRowProps) {
+function CategoryRow({ row, max, compare, limitMinor }: CategoryRowProps) {
+  const nav = useNav();
   const { category, amountMinor, previousMinor } = row;
+  const state = limitMinor === null ? null : { spentMinor: amountMinor, limitMinor };
+  const over = state !== null && isOverLimit(state);
+  const note = state ? limitLeft(state) : compare ? formatAmount(amountMinor - previousMinor, 'UZS', { signed: true }) : null;
+  const editable = isPickable(category);
   return (
-    <View style={{ paddingHorizontal: 16, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <Pressable
+      accessibilityRole={editable ? 'button' : undefined}
+      accessibilityLabel={[category.name, formatAmount(amountMinor), note].filter(Boolean).join(', ')}
+      disabled={!editable}
+      onPress={() => nav.navigate('CategoryForm', { id: category.id })}
+      style={({ pressed }) => ({ paddingHorizontal: 16, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: pressed ? 'rgba(118,118,128,0.10)' : 'transparent' })}
+    >
       <Tile icon={category.icon} from={category.colorFrom} to={category.colorTo} size={34} />
       <View style={{ flex: 1, gap: 5 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
@@ -40,11 +55,11 @@ function CategoryRow({ row, max, compare }: CategoryRowProps) {
           <Txt size={16} weight="600">{formatAmount(amountMinor)}</Txt>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <View style={{ flex: 1 }}><Progress share={amountMinor / max} color={category.colorTo} /></View>
-          {compare ? <Txt size={13} weight="500" color={colors.secondary} align="right" style={{ minWidth: 66 }}>{formatAmount(amountMinor - previousMinor, 'UZS', { signed: true })}</Txt> : null}
+          <View style={{ flex: 1 }}><Progress share={amountMinor / (limitMinor ?? max)} color={over ? colors.red : category.colorTo} /></View>
+          {note ? <Txt size={13} weight="500" color={over ? colors.red : colors.secondary} align="right" style={{ minWidth: 66 }}>{note}</Txt> : null}
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -103,7 +118,7 @@ function ReportBody({ data, period, today }: { data: ReportData; period: ReportP
         <View style={{ gap: 7, marginTop: 4 }}>
           <SectionTitle title="Nimaga ketdi" trailing={report.hasPrevious ? <Txt size={13} color={colors.secondary} lines={1} style={{ flexShrink: 1 }}>{range.comparedTo}</Txt> : undefined} />
           <Group inset={62}>
-            {report.categories.map((row) => <CategoryRow key={row.category.id} row={row} max={max} compare={report.hasPrevious} />)}
+            {report.categories.map((row) => <CategoryRow key={row.category.id} row={row} max={max} compare={report.hasPrevious} limitMinor={period === 'month' ? row.category.monthlyLimitMinor : null} />)}
           </Group>
         </View>
       ) : (

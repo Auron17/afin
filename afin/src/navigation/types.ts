@@ -11,6 +11,8 @@ export type RootStackParams = {
   Profile: undefined;
   Changes: undefined;
   WalletForm: { id?: string };
+  Categories: undefined;
+  CategoryForm: { id?: string };
   Debt: { id: string };
   Repay: { debtId: string };
   Loan: { id: string };

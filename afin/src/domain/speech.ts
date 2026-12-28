@@ -10,8 +10,6 @@ export interface SpokenEntry {
   /** Gapda bittadan ortiq pul summasi bor */
   several: boolean;
   item: string;
-  /** Boshlang'ich toifaning tartib raqami (seed.ts), null: topilmadi */
-  category: number | null;
   date: string | null;
   direction: DebtDirection | null;
   person: string;
@@ -40,7 +38,7 @@ const MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avg
 /** Tartib raqami seed.ts dagi toifalar bilan bir xil. Uch harfli so'zlar faqat qo'shimcha bilan yoki yolg'iz mos keladi. */
 const CATEGORY_WORDS: readonly [number, readonly string[]][] = [
   [1, ['bozor', 'oziq', 'ovqat', 'non', "go'sht", 'sabzavot', 'meva', 'market', 'supermarket', 'korzinka', 'sut', 'tuxum', 'guruch', 'shakar', 'kartoshka', 'piyoz', 'produkt']],
-  [2, ['kafe', 'restoran', 'choyxona', 'kofe', 'qahva', 'osh', 'oshxona', "lag'mon", 'somsa', 'burger', 'pitsa', 'lavash', 'tushlik', 'shashlik']],
+  [2, ['kafe', 'restoran', 'choyxona', 'kofe', 'qahva', 'osh', 'oshxona', "lag'mon", 'somsa', 'burger', 'pitsa', 'lavash', 'tushlik', 'obed', 'abed', 'shashlik']],
   [3, ['taksi', 'benzin', 'metro', 'avtobus', 'yandeks', 'moshina', 'mashina', 'zapravka', 'metan', 'propan', "yo'l", "yo'lkira", 'poyezd', 'parkovka']],
   [4, ['ijara', 'kvartira', 'uy', 'svet', 'elektr', 'gaz', 'suv', 'kommunal', 'remont', 'mebel']],
   [5, ['kiyim', "ko'ylak", 'shim', 'oyoq', 'krossovka', 'tufli', 'etik', 'kurtka', 'futbolka', 'paypoq']],
@@ -55,7 +53,7 @@ const INCOME_MAYBE = /^(oylig|oylik|maosh|avans|stipendiya|pensiya|nafaqa|bonus|
 const TOOK = /^o'?ldi(m|k|ng)$/;
 const EXPENSE = /^(berdi(m|k|ng)|to'la|sarfla|ishlat|k[ei]t(di|ti|gi|gan)|xarajat|xarid|sotib|chiqim|sol(di(m|k|ng)|ib)|tashla(di(m|k|ng)|b)|o'tkaz|o'?ldi(m|k|ng)$)/;
 const REPAID = /^(qaytar|qayt(di|gan)|uz(di|dim|dik|gan)$|to'la)/;
-const FILLER = /^(uchun|pul|pulim|pulni|puldan|orqali|bilan|bor|men|biz|menga|mendan|va|ham|esa|deb|yoz|yozib|yozgin|qo'sh|qo'y|qo'ygin|qarz\S*|edi|bo'ldi|jami|taxminan|e+|a+|berdi|bergan|berib|olib|oldi|olgan|yana)$/;
+const FILLER = /^(uchun|kuni|pul|pulim|pulni|puldan|orqali|bilan|bor|men|biz|menga|mendan|va|ham|esa|deb|yoz|yozib|yozgin|qo'sh|qo'y|qo'ygin|qarz\S*|edi|bo'ldi|jami|taxminan|e+|a+|berdi|bergan|berib|olib|oldi|olgan|yana)$/;
 /** "Qarzim bor", "qarzdorman": men qarzdorman. "Qarzi bor", "qarzdor": menga qarzdor. Ikkalasida ham pul hozir o'tmagan. */
 const I_OWE = /^qarz(im|imiz|man|miz|dorman|dormiz)$/;
 const OWES_ME = /^qarz(i|lari|dor)$/;
@@ -78,7 +76,7 @@ interface Token {
   goods?: boolean;
 }
 
-const plain = (text: string): string => text.toLowerCase().replace(/[ʻʼ‘’`']/g, "'");
+export const plain = (text: string): string => text.toLowerCase().replace(/[ʻʼ‘’`']/g, "'");
 
 function tokenize(text: string): Token[] {
   const spaced = usualSpelling(text)
@@ -127,6 +125,8 @@ function readNumber(tokens: readonly Token[], from: number): { value: number; to
   let scale = Infinity;
   let previousDigits = false;
   let at = from;
+  /** Oxirgi "ming" yoki "million" dan keyingi joy: undan keyingi son boshqa son bo'lib chiqsa, shu yerga qaytiladi */
+  let afterScale = from;
   for (; at < tokens.length; at += 1) {
     const key = tokens[at]?.key ?? '';
     if (tokens[at]?.used) break;
@@ -144,14 +144,21 @@ function readNumber(tokens: readonly Token[], from: number): { value: number; to
     else if (ten !== undefined && part % 100 === 0) part += ten;
     else if (/^yuz(ta|ga|lik)?$/.test(key) && part < 10) part = (part || 1) * 100;
     else if (key === 'yarim' && (scaleOf(next) !== undefined || PERCENT.test(next))) part += 0.5;
-    else if (key === 'yarim' && part === 0 && scale !== Infinity) total += scale / 2;
-    else if (big !== undefined && big < scale) {
+    else if (key === 'yarim' && part === 0 && scale !== Infinity) {
+      total += scale / 2;
+      afterScale = at + 1;
+    } else if (big !== undefined && big < scale) {
       total += (part || 1) * big;
       part = 0;
       scale = big;
+      afterScale = at + 1;
     } else break;
     previousDigits = false;
   }
+  // "50 ming 1%", "8 ming 3 kilo", "100 ming 50 ming": keyingi son oldingisining davomi emas
+  const next = tokens[at]?.key ?? '';
+  const separate = PERCENT.test(next) || part >= scale || lookup(SCALES, next) !== undefined || (part < 100 && currencyOf(next) === null);
+  if (afterScale > from && part > 0 && separate) return { value: total, to: afterScale };
   return at === from ? null : { value: total + part, to: at };
 }
 
@@ -196,21 +203,22 @@ function takeDate(tokens: Token[], today: string): string | null {
   return date;
 }
 
-function categoryOf(tokens: readonly Token[]): number | null {
-  // Gaz uyniki ham, mashinaniki ham bo'ladi: gapdagi boshqa so'z aniqroq, shuning uchun gaz oxirida qaraladi
-  const isGas = ({ key }: Token): boolean => /^gaz(?!eta)/.test(key);
-  for (const { key } of [...tokens.filter((token) => !isGas(token)), ...tokens.filter(isGas)]) {
-    for (const [category, words] of CATEGORY_WORDS) {
-      if (words.some((word) => (word.length > 4 ? key.startsWith(word) : new RegExp(`^${word}(?:xona)?${DATIVE}?$`).test(key)))) return category;
-    }
-  }
-  return null;
-}
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Uzun so'z boshidan, qisqasi faqat qo'shimchasi bilan mos keladi: "non" → "nonga", lekin "nonushta" emas */
+export const wordMatches = (key: string, word: string): boolean =>
+  word.length > 4 ? key.startsWith(word) : new RegExp(`^${escaped(word)}(?:xona)?${DATIVE}?$`).test(key);
+
+/** Gaz uyniki ham, mashinaniki ham bo'ladi */
+export const isGasWord = (key: string): boolean => /^gaz(?!eta)/.test(key);
+
+/** Tayyor lug'at: bitta so'zdan toifaning tartib raqami */
+export const dictionaryCategory = (key: string): number | null =>
+  CATEGORY_WORDS.find(([, words]) => words.some((word) => wordMatches(key, word)))?.[0] ?? null;
 
 const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** "bozorlikka" → "bozorlik", "taksiga" → "taksi" */
-function withoutCase(word: string): string {
+export function withoutCase(word: string): string {
   const base = word.replace(/(?:(?<=k)ka|(?<=q)qa|ga|dan|da|ni|ning)$/, '');
   return base.length >= 3 ? base : word;
 }
@@ -369,9 +377,8 @@ export function parseSpeech(text: string, today: string, people: readonly string
     mode,
     amount: best?.value ?? 0,
     currency: best?.currency ?? null,
-    several: money.length > 1,
+    several: sums.filter(isMoney).length > 1,
     item: upperFirst(item),
-    category: mode === 'expense' || mode === null ? categoryOf(rest) : null,
     date,
     direction,
     person: mode === 'debt' ? personOf(rest, people) : '',
@@ -381,4 +388,58 @@ export function parseSpeech(text: string, today: string, people: readonly string
     extraUnheard: unheard,
     ...wallet,
   };
+}
+
+/** Pul summasi: valyutasi aytilgan yoki mingdan katta. "Ikkita non" dagi ikki summa emas */
+const isMoney = (sum: Sum): boolean => sum.currency !== null || sum.value >= 1000;
+
+/**
+ * "Bozorga 240 ming, taksiga 30 ming" ni bo'laklarga ajratadi. Narsa summadan oldin aytilgan bo'lsa, bo'lak summa va
+ * undan keyingi fe'l bilan tugaydi; "240 ming bozorga, 30 ming taksiga" da esa har bo'lak summadan boshlanadi.
+ * tail: oxirgi summadan keyingi so'zlar, ulardagi hamyon va sana butun gapga tegishli.
+ */
+function splitSpeech(text: string, today: string): { parts: string[]; tail: string } | null {
+  const tokens = tokenize(text);
+  // Qarz va kreditda bitta gapda ikkinchi summa boshqa ma'noda bo'ladi (qaytarilgani, qolgani)
+  if (tokens.some((token) => /^(qarz|kredit)/.test(token.key))) return null;
+  takeDate(tokens, today);
+  const dated = new Set(tokens.filter((token) => token.used));
+  const sums = takeExtras(tokens, readSums(tokens)).rest.filter(isMoney);
+  const [first, last] = [sums[0], sums[sums.length - 1]];
+  if (!first || !last || first === last) return null;
+  const isVerb = (token: Token): boolean => INCOME_SURE.test(token.key) || EXPENSE.test(token.key);
+  const isExtra = (token: Token): boolean => token.used && !dated.has(token);
+  const named = tokens.slice(0, first.from).some((token) => !token.used && !FILLER.test(token.key) && !isVerb(token) && !CARD.test(token.key) && !CASH.test(token.key));
+  const starts = [0];
+  for (const [i, sum] of sums.entries()) {
+    const next = sums[i + 1];
+    if (!next) break;
+    let end = named ? sum.to : next.from;
+    while (named && end < next.from && (isVerb(tokens[end] as Token) || isExtra(tokens[end] as Token))) end += 1;
+    starts.push(end);
+  }
+  const joined = (from: number, to?: number): string => tokens.slice(from, to).map((token) => token.text).join(' ');
+  return { parts: starts.map((from, i) => joined(from, starts[i + 1])), tail: joined(last.to) };
+}
+
+const CORRECTION = /^(yo'q|aniqrog'i|to'g'rirog'i)/;
+
+/** Bitta gapdagi hamma yozuv. Ishonchli bo'linmasa, butun gap bitta yozuv bo'lib qaytadi. */
+export function parseSpeechAll(text: string, today: string, people: readonly string[] = [], wallets: readonly Wallet[] = []): SpokenEntry[] {
+  const parse = (part: string): SpokenEntry => parseSpeech(part, today, people, wallets);
+  const split = splitSpeech(text, today);
+  const entries = split?.parts.map(parse) ?? [];
+  const clear = entries.length > 1 && entries.every((one) => one.amount > 0 && one.item !== '' && !CORRECTION.test(plain(one.item)) && (one.mode === null || one.mode === 'expense' || one.mode === 'income'));
+  if (!split || !clear) return [parse(text)];
+  // Hamyon va sana bir marta aytilsa, keyingi yozuvlarga ham tegishli; gap oxirida aytilsa, hammasiga
+  const tail = parse(split.tail);
+  let date = tail.date;
+  let wallet = tail;
+  return entries.map((entry) => {
+    if (entry.date !== null) date = entry.date;
+    if (entry.walletKind !== null) wallet = entry;
+    const fits = entry.walletKind === null && wallet.walletKind !== null
+      && (entry.currency === null || wallets.find((one) => one.id === wallet.walletId)?.currency === entry.currency);
+    return { ...entry, date, ...(fits ? { walletKind: wallet.walletKind, walletId: wallet.walletId, unknownWallet: wallet.unknownWallet } : {}) };
+  });
 }

@@ -2,34 +2,37 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { amountTextToMinor, minorToAmountText, pressAmountKey } from '@/domain/amount-input';
-import { capitalize } from '@/domain/dates';
+import { guessCategory, type Learned } from '@/domain/category-guess';
+import { capitalize, monthOf } from '@/domain/dates';
 import { parseExtra } from '@/domain/extra';
-import { formatMoney, formatShort, toMinor } from '@/domain/money';
-import { parseSpeech } from '@/domain/speech';
+import { isNearLimit, isOverLimit, limitLeft, type LimitState } from '@/domain/limit';
+import { formatAmount, formatMoney, formatShort, toMinor } from '@/domain/money';
+import { parseSpeechAll } from '@/domain/speech';
 import type { Category, Currency, DebtDirection, WalletWithBalance } from '@/domain/types';
-import { useCategories, useEntry, useLoans, usePeople, useWallets } from '@/hooks/queries';
+import { useCategories, useEntry, useLearned, useLimits, useLoans, usePeople, useWallets } from '@/hooks/queries';
 import { useAction } from '@/hooks/use-action';
 import { useSpeech } from '@/hooks/use-speech';
 import { useToday } from '@/hooks/use-today';
 import type { EntryMode, RootStackParams } from '@/navigation/types';
 import { isPickable, seedCategoryId } from '@/services/category-service';
 import { createDebt } from '@/services/debt-service';
-import { deleteEntry, saveCashEntry, type HistoryItem } from '@/services/entry-service';
+import { deleteEntry, saveCashEntries, saveCashEntry, type CashEntryDraft, type HistoryItem } from '@/services/entry-service';
 import type { LoanDetail } from '@/services/loan-service';
 import { AmountDisplay } from '@/ui/amount-display';
 import { CategoryPicker } from '@/ui/category-picker';
 import { ConfirmDelete } from '@/ui/confirm-delete';
 import { ExtraField } from '@/ui/extra-field';
 import { Button, GlassButton, Segmented } from '@/ui/controls';
-import { Avatar, Tile } from '@/ui/icon';
+import { Avatar, Icon, Tile } from '@/ui/icon';
 import { Keypad } from '@/ui/keypad';
 import { FormScreen } from '@/ui/layout';
 import { Field, Footnote, Group, Row } from '@/ui/list';
 import { DateRow, PickerRow } from '@/ui/pickers';
+import { SpokenList } from '@/ui/spoken-list';
 import { ErrorState, InlineError, LoadingState } from '@/ui/states';
 import { colors } from '@/ui/theme';
 import { Txt } from '@/ui/txt';
-import { VoiceCard } from '@/ui/voice-card';
+import { VoiceCard, VoicePanel } from '@/ui/voice-card';
 
 const CASH_MODES: readonly { value: EntryMode; label: string }[] = [
   { value: 'expense', label: 'Xarajat' },
@@ -89,36 +92,73 @@ function LoanChoices({ loans, onPay, onCreate }: { loans: readonly LoanDetail[];
   );
 }
 
+/** Formadagi bitta yozuv. Ovozda bitta gapdan bir nechtasi chiqishi mumkin. */
+interface Draft {
+  mode: EntryMode;
+  amount: string;
+  item: string;
+  categoryId: string | null;
+  /** Toifani odam o'zi tanlagan: izoh o'zgarsa ham almashtirilmaydi */
+  picked: boolean;
+  walletId: string;
+  date: string;
+  direction: DebtDirection;
+  person: string;
+  outside: boolean;
+  dueOn: string | null;
+  oldCurrency: Currency;
+  fee: string;
+  cashback: string;
+}
+
 interface EntryFormProps {
   entry: HistoryItem | null;
   initialMode: EntryMode;
   wallets: readonly WalletWithBalance[];
   categories: readonly Category[];
+  learned: readonly Learned[];
+  limits: readonly LimitState[];
   people: readonly { id: string; name: string }[];
   loans: readonly LoanDetail[];
   onClose: () => void;
   onPayLoan: (id: string) => void;
   onCreateLoan: () => void;
+  onCreateCategory: () => void;
 }
 
-function EntryForm({ entry, initialMode, wallets, categories, people, loans, onClose, onPayLoan, onCreateLoan }: EntryFormProps) {
+function EntryForm({ entry, initialMode, wallets, categories, learned, limits, people, loans, onClose, onPayLoan, onCreateLoan, onCreateCategory }: EntryFormProps) {
   const today = useToday();
   const { run, pending, error, clearError } = useAction();
-  const [mode, setMode] = useState<EntryMode>(entry ? (entry.kind === 'income' ? 'income' : 'expense') : initialMode);
-  const [amount, setAmount] = useState(entry ? minorToAmountText(entry.amountMinor) : '');
-  const [item, setItem] = useState(entry?.item ?? '');
-  const [categoryId, setCategoryId] = useState<string | null>(entry?.categoryId ?? null);
-  const [walletId, setWalletId] = useState(entry?.walletId ?? wallets[0]?.id ?? '');
-  const [date, setDate] = useState(entry?.occurredOn ?? today);
-  const [direction, setDirection] = useState<DebtDirection>('lent');
-  const [person, setPerson] = useState('');
-  const [outside, setOutside] = useState(false);
-  const [dueOn, setDueOn] = useState<string | null>(null);
-  const [oldCurrency, setOldCurrency] = useState<Currency>('UZS');
-  const walletCurrency = wallets.find((wallet) => wallet.id === walletId)?.currency ?? 'UZS';
+  const [drafts, setDrafts] = useState<readonly [Draft, ...Draft[]]>(() => [{
+    mode: entry ? (entry.kind === 'income' ? 'income' : 'expense') : initialMode,
+    amount: entry ? minorToAmountText(entry.amountMinor) : '',
+    item: entry?.item ?? '',
+    categoryId: entry?.categoryId ?? null,
+    picked: entry !== null,
+    walletId: entry?.walletId ?? wallets[0]?.id ?? '',
+    date: entry?.occurredOn ?? today,
+    direction: 'lent',
+    person: '',
+    outside: false,
+    dueOn: null,
+    oldCurrency: 'UZS',
+    fee: entry ? minorToAmountText(entry.feeMinor) : '',
+    cashback: entry ? minorToAmountText(entry.cashbackMinor) : '',
+  }]);
+  const [at, setAt] = useState(0);
+  const several = drafts.length > 1;
+  /** Bir nechta yozuvda raqamlar summa bosilganda chiqadi, aks holda ular formani yopib qo'yadi */
+  const [typing, setTyping] = useState(false);
+  const draft = drafts[at] ?? drafts[0];
+  const { mode, amount, item, categoryId, walletId, date, direction, person, outside, dueOn, oldCurrency, fee, cashback } = draft;
+  const change = (patch: Partial<Draft>): void => {
+    clearError();
+    setDrafts((all) => all.map((one, index) => (index === at ? { ...one, ...patch } : one)) as [Draft, ...Draft[]]);
+  };
+  const currencyOf = (id: string): Currency => wallets.find((wallet) => wallet.id === id)?.currency ?? 'UZS';
+  const guess = (text: string): string | null => guessCategory(text, categories, learned, seedCategoryId);
+  const walletCurrency = currencyOf(walletId);
   const currency = mode === 'debt' && outside ? oldCurrency : walletCurrency;
-  const [fee, setFee] = useState(entry ? minorToAmountText(entry.feeMinor) : '');
-  const [cashback, setCashback] = useState(entry ? minorToAmountText(entry.cashbackMinor) : '');
   const amountMinor = amountTextToMinor(amount);
   const byCard = wallets.find((wallet) => wallet.id === walletId)?.kind === 'card';
   // Naqd pulda komissiya ham, keshbek ham bo'lmaydi, shuning uchun qatorlar kartada chiqadi
@@ -133,6 +173,15 @@ function EntryForm({ entry, initialMode, wallets, categories, people, loans, onC
     : null;
   const walletOptions = wallets.map((wallet) => ({ value: wallet.id, label: wallet.name }));
 
+  // Shu yozuv (va birga aytilganlari) saqlansa, toifa oylik chegaradan qancha qoladi
+  const inMonth = (iso: string): boolean => monthOf(iso) === monthOf(today);
+  const limit = mode === 'expense' && currency === 'UZS' && inMonth(date) ? limits.find((one) => one.categoryId === categoryId) : undefined;
+  const already = entry && entry.kind === 'expense' && entry.categoryId === categoryId && entry.currency === 'UZS' && inMonth(entry.occurredOn) ? entry.amountMinor - entry.cashbackMinor : 0;
+  const adding = drafts
+    .filter((one) => one.mode === 'expense' && one.categoryId === categoryId && currencyOf(one.walletId) === 'UZS' && inMonth(one.date))
+    .reduce((sum, one) => sum + amountTextToMinor(one.amount) - (parseExtra(one.cashback, amountTextToMinor(one.amount)) ?? 0), 0);
+  const after = limit ? { limitMinor: limit.limitMinor, spentMinor: limit.spentMinor - already + adding } : null;
+
   const [notice, setNotice] = useState<string | null>(null);
 
   // Ovoz faqat formani to'ldiradi, saqlashni odam o'zi bosadi.
@@ -142,65 +191,142 @@ function EntryForm({ entry, initialMode, wallets, categories, people, loans, onC
       setNotice('Hech narsa eshitilmadi. Qayta urinib koʻring.');
       return;
     }
-    const spoken = parseSpeech(heard, today, people.map((one) => one.name), wallets);
-    // Har bir gap yangi yozuv: oldingi gapdan qolgan summa, ism yoki sana unga qo'shilib ketmasin
-    const next = spoken.mode === 'repay' || spoken.mode === 'transfer' ? mode : (spoken.mode ?? (initialMode === 'loan' ? 'expense' : initialMode));
-    // Aytilgan hamyon yoki valyuta yo'q bo'lsa, pul boshqa hamyonga yozilib qolmasin
-    const missing = !spoken.old && spoken.walletId === null && (spoken.walletKind !== null || spoken.currency !== null);
-    const wanted = [spoken.currency === 'USD' ? 'dollar' : null, spoken.walletKind === 'card' ? 'karta' : spoken.walletKind === 'cash' ? 'naqd pul' : null];
-    const problem = spoken.mode === 'repay' ? 'Qaytarilgan qarz “Qarz” boʻlimida, oʻsha qarzning ichida yoziladi.'
-      : spoken.mode === 'transfer' ? 'Hamyondan hamyonga oʻtgan pul xarajat emas, uni Hamyonlar oynasida oʻtkazma qilib yozing.'
-      : missing ? `${capitalize(wanted.filter(Boolean).join(' ') || 'soʻm')} hamyoni yoʻq. Avval uni Hamyonlar oynasida oching.`
-      : null;
-    // Hamyon aytilmasa va valyuta mos bo'lsa, tanlab qo'yilgani qoladi
-    const chosen = (spoken.walletKind !== null || (spoken.currency !== null && spoken.currency !== walletCurrency) ? spoken.walletId : null) ?? walletId;
+    const filled = parseSpeechAll(heard, today, people.map((one) => one.name), wallets).map((spoken) => {
+      // Har bir gap yangi yozuv: oldingi gapdan qolgan summa, ism yoki sana unga qo'shilib ketmasin
+      const next = spoken.mode === 'repay' || spoken.mode === 'transfer' ? mode : (spoken.mode ?? (initialMode === 'loan' ? 'expense' : initialMode));
+      // Aytilgan hamyon yoki valyuta yo'q bo'lsa, pul boshqa hamyonga yozilib qolmasin
+      const missing = !spoken.old && spoken.walletId === null && (spoken.walletKind !== null || spoken.currency !== null);
+      const wanted = [spoken.currency === 'USD' ? 'dollar' : null, spoken.walletKind === 'card' ? 'karta' : spoken.walletKind === 'cash' ? 'naqd pul' : null];
+      const problem = spoken.mode === 'repay' ? 'Qaytarilgan qarz “Qarz” boʻlimida, oʻsha qarzning ichida yoziladi.'
+        : spoken.mode === 'transfer' ? 'Hamyondan hamyonga oʻtgan pul xarajat emas, uni Hamyonlar oynasida oʻtkazma qilib yozing.'
+        : missing ? `${capitalize(wanted.filter(Boolean).join(' ') || 'soʻm')} hamyoni yoʻq. Avval uni Hamyonlar oynasida oching.`
+        : null;
+      // Hamyon aytilmasa va valyuta mos bo'lsa, tanlab qo'yilgani qoladi
+      const chosen = (spoken.walletKind !== null || (spoken.currency !== null && spoken.currency !== walletCurrency) ? spoken.walletId : null) ?? walletId;
+      const heardDraft: Draft = {
+        mode: next,
+        amount: problem === null && spoken.amount > 0 ? minorToAmountText(toMinor(spoken.amount)) : '',
+        item: next === 'debt' ? '' : spoken.item,
+        categoryId: next === 'expense' ? guess(spoken.item) : null,
+        picked: false,
+        walletId: chosen,
+        date: spoken.date ?? today,
+        direction: spoken.direction ?? 'lent',
+        person: spoken.person,
+        outside: spoken.old,
+        oldCurrency: spoken.currency ?? 'UZS',
+        dueOn: null,
+        fee: spoken.fee,
+        cashback: spoken.cashback,
+      };
+      return { spoken, draft: heardDraft, problem };
+    });
+    const [head, ...others] = filled;
+    if (!head) return;
+    setDrafts([head.draft, ...others.map((one) => one.draft)]);
+    setAt(0);
+    setTyping(false);
+    const walletNote = ({ spoken, draft: one }: typeof head): string => `${spoken.unknownWallet ? `“${spoken.unknownWallet}” nomli hamyon yoʻq. ` : ''}Hamyon: ${wallets.find((wallet) => wallet.id === one.walletId)?.name ?? ''}.`;
+    if (others.length > 0) {
+      setNotice(filled.find((one) => one.problem)?.problem ?? `${filled.length} ta yozuv topildi. Har birini bosib tekshiring, keyin hammasini birga saqlang.`);
+      return;
+    }
+    const { spoken, problem } = head;
     const spokenMinor = toMinor(spoken.amount);
     const said = (label: string, text: string): string => (text ? `${label} ${formatShort(parseExtra(text, spokenMinor) ?? 0, spoken.currency ?? walletCurrency)}. ` : '');
-    setMode(next);
-    setAmount(problem === null && spoken.amount > 0 ? minorToAmountText(toMinor(spoken.amount)) : '');
-    setItem(next === 'debt' ? '' : spoken.item);
-    setCategoryId(next === 'expense' ? seedCategoryId(spoken.category) : null);
-    setWalletId(chosen);
-    setDate(spoken.date ?? today);
-    setDirection(spoken.direction ?? 'lent');
-    setPerson(spoken.person);
-    setOutside(spoken.old);
-    setOldCurrency(spoken.currency ?? 'UZS');
-    setDueOn(null);
-    setFee(spoken.fee);
-    setCashback(spoken.cashback);
     setNotice(
       problem ? problem
-        : next === 'loan' ? null
+        : head.draft.mode === 'loan' ? null
         : spoken.amount === 0 ? 'Summa eshitilmadi, uni qoʻlda yozing.'
-        : spoken.several ? 'Bir nechta summa aytildi, birinchisi yozildi. Qolganini alohida ayting.'
+        : spoken.several ? 'Bir nechta summa aytildi, bittasi yozildi. Qolganini alohida ayting.'
         : spoken.old ? 'Oldingi qarz, hamyonga qoʻshilmaydi. Summani tekshirib, saqlang.'
-        : `${spoken.unknownWallet ? `“${spoken.unknownWallet}” nomli hamyon yoʻq. ` : ''}Hamyon: ${wallets.find((one) => one.id === chosen)?.name ?? ''}. ${said('Komissiya', spoken.fee)}${said('Keshbek', spoken.cashback)}${spoken.extraUnheard ? `${spoken.extraUnheard} qanchaligi eshitilmadi, pastda yozing.` : 'Summani tekshirib, saqlang.'}`,
+        : `${walletNote(head)} ${said('Komissiya', spoken.fee)}${said('Keshbek', spoken.cashback)}${spoken.extraUnheard ? `${spoken.extraUnheard} qanchaligi eshitilmadi, pastda yozing.` : 'Summani tekshirib, saqlang.'}`,
     );
   };
   const speech = useSpeech(fillFrom);
 
-  const save = (): void => {
+  const remove = (index: number): void => {
+    const [head, ...others] = drafts.filter((_, i) => i !== index);
+    if (!head) return;
+    clearError();
+    setDrafts([head, ...others]);
+    setAt((now) => Math.min(now > index ? now - 1 : now, others.length));
+    if (others.length === 0) setNotice(null);
+  };
+  const isIncomplete = (one: Draft): boolean => amountTextToMinor(one.amount) <= 0 || (one.mode === 'expense' && one.categoryId === null);
+  const spokenRows = drafts.map((one) => {
+    const category = one.mode === 'expense' ? categories.find((found) => found.id === one.categoryId) : undefined;
+    const wallet = wallets.find((found) => found.id === one.walletId)?.name ?? '';
+    return {
+      title: one.item || category?.name || (one.mode === 'income' ? 'Kirim' : 'Xarajat'),
+      subtitle: amountTextToMinor(one.amount) <= 0 ? 'Summani kiriting' : one.mode === 'income' ? `Kirim, ${wallet}` : category ? `${category.name}, ${wallet}` : 'Toifani tanlang',
+      value: formatShort(amountTextToMinor(one.amount), currencyOf(one.walletId), { signed: one.mode === 'income' }),
+      icon: one.mode === 'income' ? 'gift' : (category?.icon ?? 'dots'),
+      from: one.mode === 'income' ? '#5AD07A' : (category?.colorFrom ?? '#A9A9B0'),
+      to: one.mode === 'income' ? '#1FA34A' : (category?.colorTo ?? '#7C7C82'),
+      incomplete: isIncomplete(one),
+    };
+  });
+  const toEntry = (one: Draft): CashEntryDraft => {
+    const minor = amountTextToMinor(one.amount);
     // NaN: matni tushunarsiz, xizmat buni odamga aytadi
-    const extras = { feeMinor: feeMinor ?? NaN, cashbackMinor: cashbackMinor ?? NaN };
+    return {
+      id: entry?.id ?? null, kind: one.mode === 'income' ? 'income' : 'expense', amountMinor: minor, walletId: one.walletId, categoryId: one.categoryId, item: one.item,
+      feeMinor: parseExtra(one.fee, minor) ?? NaN, cashbackMinor: parseExtra(one.cashback, minor) ?? NaN, occurredOn: one.date,
+    };
+  };
+
+  const save = (): void => {
+    // Kamchiligi bor yozuv ochiladi, xizmat esa nima yetishmasligini aytadi
+    const incomplete = several ? drafts.findIndex(isIncomplete) : -1;
+    if (incomplete >= 0) setAt(incomplete);
+    setTyping(false);
     run(
       (db) =>
-        mode === 'debt'
-          ? createDebt(db, { direction, personName: person, amountMinor, currency, walletId: outside ? null : walletId, feeMinor: extras.feeMinor, occurredOn: date, dueOn })
-          : saveCashEntry(db, { id: entry?.id ?? null, kind: mode === 'income' ? 'income' : 'expense', amountMinor, walletId, categoryId, item, ...extras, occurredOn: date }),
+        several ? saveCashEntries(db, drafts.map(toEntry))
+          : mode === 'debt'
+          ? createDebt(db, { direction, personName: person, amountMinor, currency, walletId: outside ? null : walletId, feeMinor: feeMinor ?? NaN, occurredOn: date, dueOn })
+          : saveCashEntry(db, toEntry(draft)),
       onClose,
     );
   };
 
-  const keypad = (
+  const speak = (): void => {
+    setNotice(null);
+    speech.start();
+  };
+  const canSpeak = entry === null && speech.available;
+
+  const keypad = several && !typing ? (
     <>
       <InlineError message={error} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20 }}>
+        <GlassButton icon="mic" label="Qayta aytish" size={52} color={colors.blue} disabled={pending} onPress={speak} />
+        <View style={{ flex: 1 }}><Button title={`Hammasini saqlash, ${drafts.length} ta`} pending={pending} onPress={save} /></View>
+      </View>
+    </>
+  ) : (
+    <>
+      <InlineError message={error} />
+      {canSpeak && !several && speech.text !== '' && amount !== '' ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Qayta aytish"
+          disabled={pending}
+          onPress={speak}
+          style={({ pressed }) => ({ alignSelf: 'flex-end', marginRight: 12, height: 44, borderRadius: 22, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: colors.blueSoft, opacity: pressed ? 0.6 : 1 })}
+        >
+          <Icon name="mic" size={18} color={colors.blueDeep} />
+          <Txt size={15} weight="600" color={colors.blueDeep}>Qayta aytish</Txt>
+        </Pressable>
+      ) : null}
       <Keypad
         pending={pending}
-        onSave={save}
+        onMic={canSpeak && !several && amount === '' ? speak : undefined}
+        onSave={several ? () => setTyping(false) : save}
         onKey={(key) => {
           clearError();
-          setAmount((text) => pressAmountKey(text, key));
+          setDrafts((all) => all.map((one, index) => (index === at ? { ...one, amount: pressAmountKey(one.amount, key) } : one)) as [Draft, ...Draft[]]);
         }}
       />
     </>
@@ -210,78 +336,72 @@ function EntryForm({ entry, initialMode, wallets, categories, people, loans, onC
     <FormScreen
       title={entry ? 'Yozuvni tuzatish' : speech.available ? 'Yangi yozuv' : 'Qoʻlda yozish'}
       onClose={onClose}
-      right={
-        !entry && speech.available ? (
-          <GlassButton
-            icon="mic"
-            label="Ovoz bilan yozish"
-            color={colors.blue}
-            disabled={speech.status !== 'idle' || pending}
-            onPress={() => {
-              setNotice(null);
-              speech.start();
-            }}
-          />
-        ) : undefined
-      }
-      footer={mode === 'loan' || speech.status !== 'idle' ? undefined : keypad}
+      footer={speech.status !== 'idle' ? <VoicePanel speech={speech} /> : mode === 'loan' ? undefined : keypad}
     >
-      <Segmented
-        options={entry ? CASH_MODES : MODES}
-        value={mode}
-        onChange={(next) => {
-          clearError();
-          setMode(next);
-        }}
-      />
+      <Segmented options={entry || several ? CASH_MODES : MODES} value={mode} onChange={(next) => change({ mode: next })} />
       <VoiceCard speech={speech} notice={notice} />
+      {several && speech.status === 'idle' ? (
+        <SpokenList
+          rows={spokenRows}
+          current={at}
+          onPick={(index) => {
+            clearError();
+            setTyping(false);
+            setAt(index);
+          }}
+          onRemove={remove}
+        />
+      ) : null}
       {mode === 'loan' ? (
         <LoanChoices loans={loans} onPay={onPayLoan} onCreate={onCreateLoan} />
       ) : (
-        <View style={{ marginVertical: 14 }}><AmountDisplay text={amount} currency={currency} /></View>
+        <Pressable disabled={!several} accessibilityRole={several ? 'button' : undefined} accessibilityLabel={several ? 'Summani oʻzgartirish' : undefined} onPress={() => setTyping(true)} style={{ marginVertical: 14 }}>
+          <AmountDisplay text={amount} currency={currency} />
+          {several && !typing ? <Txt size={13} weight="500" color={colors.blue} align="center">Summani oʻzgartirish</Txt> : null}
+        </Pressable>
       )}
       {mode === 'expense' ? (
         <View style={{ marginBottom: 12 }}>
           <CategoryPicker
             categories={categories}
             value={categoryId}
-            onChange={(id) => {
-              clearError();
-              setCategoryId(id);
-            }}
+            onChange={(id) => change({ categoryId: id, picked: true })}
+            onCreate={onCreateCategory}
           />
         </View>
       ) : null}
       {mode === 'expense' || mode === 'income' ? (
         <Group>
-          <Field label={mode === 'expense' ? 'Nima uchun' : 'Qayerdan'} value={item} onChange={setItem} placeholder={mode === 'expense' ? 'Bozorlik' : 'Oylik'} />
-          <PickerRow title="Hamyon" value={walletId} onChange={setWalletId} options={walletOptions} />
-          {mode === 'expense' && showExtras ? <ExtraField label="Komissiya" value={fee} onChange={setFee} amountMinor={amountMinor} currency={currency} /> : null}
-          {mode === 'expense' && showExtras ? <ExtraField label="Keshbek" value={cashback} onChange={setCashback} amountMinor={amountMinor} currency={currency} /> : null}
-          <DateRow title="Sana" value={date} max={today} onChange={setDate} />
+          <Field label={mode === 'expense' ? 'Nima uchun' : 'Qayerdan'} value={item} placeholder={mode === 'expense' ? 'Bozorlik' : 'Oylik'}
+            onChange={(text) => change(mode === 'expense' && !draft.picked ? { item: text, categoryId: guess(text) } : { item: text })} />
+          <PickerRow title="Hamyon" value={walletId} onChange={(id) => change({ walletId: id })} options={walletOptions} />
+          {mode === 'expense' && showExtras ? <ExtraField label="Komissiya" value={fee} onChange={(text) => change({ fee: text })} amountMinor={amountMinor} currency={currency} /> : null}
+          {mode === 'expense' && showExtras ? <ExtraField label="Keshbek" value={cashback} onChange={(text) => change({ cashback: text })} amountMinor={amountMinor} currency={currency} /> : null}
+          <DateRow title="Sana" value={date} max={today} onChange={(iso) => change({ date: iso })} />
         </Group>
       ) : null}
       {mode === 'expense' && extrasNote ? <View style={{ marginTop: 7 }}><Footnote>{extrasNote}</Footnote></View> : null}
+      {after && isNearLimit(after) ? <View style={{ marginTop: 7 }}><Footnote color={isOverLimit(after) ? colors.red : undefined}>{`${categories.find((one) => one.id === categoryId)?.name ?? ''} uchun oylik ${formatAmount(after.limitMinor)} chegaradan ${limitLeft(after)}.`}</Footnote></View> : null}
       {mode === 'debt' ? (
         <View style={{ gap: 10 }}>
-          <Segmented options={DIRECTIONS} value={direction} onChange={setDirection} />
+          <Segmented options={DIRECTIONS} value={direction} onChange={(next) => change({ direction: next })} />
           <Segmented<DebtAge>
             options={[{ value: 'now', label: direction === 'lent' ? 'Hozir berdim' : 'Hozir oldim' }, { value: 'before', label: 'Oldindan bor' }]}
             value={outside ? 'before' : 'now'}
-            onChange={(value) => setOutside(value === 'before')}
+            onChange={(value) => change({ outside: value === 'before' })}
           />
           <Group>
-            <Field label={direction === 'lent' ? 'Kimga' : 'Kimdan'} value={person} onChange={setPerson} placeholder="Ism" />
+            <Field label={direction === 'lent' ? 'Kimga' : 'Kimdan'} value={person} onChange={(text) => change({ person: text })} placeholder="Ism" />
             {outside ? (
-              <PickerRow title="Valyuta" value={oldCurrency} onChange={(value) => setOldCurrency(value === 'USD' ? 'USD' : 'UZS')} options={CURRENCIES} />
+              <PickerRow title="Valyuta" value={oldCurrency} onChange={(value) => change({ oldCurrency: value === 'USD' ? 'USD' : 'UZS' })} options={CURRENCIES} />
             ) : (
-              <PickerRow title={direction === 'lent' ? 'Qaysi hamyondan' : 'Qaysi hamyonga'} value={walletId} onChange={setWalletId} options={walletOptions} />
+              <PickerRow title={direction === 'lent' ? 'Qaysi hamyondan' : 'Qaysi hamyonga'} value={walletId} onChange={(id) => change({ walletId: id })} options={walletOptions} />
             )}
-            {direction === 'lent' && !outside && showExtras ? <ExtraField label="Komissiya" value={fee} onChange={setFee} amountMinor={amountMinor} currency={currency} /> : null}
-            <DateRow title={outside ? (direction === 'lent' ? 'Berilgan kun' : 'Olingan kun') : 'Sana'} value={date} max={today} onChange={setDate} />
-            <DateRow title="Qachongacha" value={dueOn} min={date} onChange={setDueOn} onClear={() => setDueOn(null)} />
+            {direction === 'lent' && !outside && showExtras ? <ExtraField label="Komissiya" value={fee} onChange={(text) => change({ fee: text })} amountMinor={amountMinor} currency={currency} /> : null}
+            <DateRow title={outside ? (direction === 'lent' ? 'Berilgan kun' : 'Olingan kun') : 'Sana'} value={date} max={today} onChange={(iso) => change({ date: iso })} />
+            <DateRow title="Qachongacha" value={dueOn} min={date} onChange={(iso) => change({ dueOn: iso })} onClear={() => change({ dueOn: null })} />
           </Group>
-          {person ? null : <PeopleChips people={people} onPick={setPerson} />}
+          {person ? null : <PeopleChips people={people} onPick={(name) => change({ person: name })} />}
           <Footnote>
             {outside
               ? 'Hozir qancha qolganini yozing. Hamyondagi pulingiz oʻzgarmaydi.'
@@ -304,12 +424,14 @@ export function EntryScreen({ navigation, route }: NativeStackScreenProps<RootSt
   const people = usePeople();
   const loans = useLoans();
   const entry = useEntry(route.params.id);
+  const learned = useLearned();
+  const limits = useLimits();
   const close = (): void => navigation.goBack();
-  const failed = [wallets, categories, people, loans, entry].find((query) => query.status === 'error');
+  const failed = [wallets, categories, people, loans, entry, learned, limits].find((query) => query.status === 'error');
   if (failed?.status === 'error') {
     return <FormScreen title="Yozuv" onClose={close}><ErrorState message={failed.message} onRetry={failed.retry} /></FormScreen>;
   }
-  if (wallets.status !== 'success' || categories.status !== 'success' || people.status !== 'success' || loans.status !== 'success' || entry.status !== 'success') {
+  if (wallets.status !== 'success' || categories.status !== 'success' || people.status !== 'success' || loans.status !== 'success' || entry.status !== 'success' || learned.status !== 'success' || limits.status !== 'success') {
     return <FormScreen title="Yozuv" onClose={close}><LoadingState /></FormScreen>;
   }
   return (
@@ -318,11 +440,14 @@ export function EntryScreen({ navigation, route }: NativeStackScreenProps<RootSt
       initialMode={route.params.mode ?? 'expense'}
       wallets={wallets.data}
       categories={categories.data.filter(isPickable)}
+      learned={learned.data}
+      limits={limits.data}
       people={people.data}
       loans={loans.data}
       onClose={close}
       onPayLoan={(loanId) => navigation.replace('LoanPayment', { loanId })}
       onCreateLoan={() => navigation.replace('LoanForm')}
+      onCreateCategory={() => navigation.navigate('CategoryForm', {})}
     />
   );
 }

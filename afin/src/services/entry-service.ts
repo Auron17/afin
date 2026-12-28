@@ -214,7 +214,7 @@ export interface CashEntryDraft {
   occurredOn: string;
 }
 
-export async function saveCashEntry(db: Db, draft: CashEntryDraft): Promise<void> {
+async function checkCashEntry(db: Db, draft: CashEntryDraft) {
   requireAmount(draft.amountMinor);
   requireDate(draft.occurredOn);
   if (draft.kind === 'expense' && !draft.categoryId) throw new UserError('Toifani tanlang.');
@@ -224,6 +224,26 @@ export async function saveCashEntry(db: Db, draft: CashEntryDraft): Promise<void
   const feeMinor = draft.kind === 'expense' ? (draft.feeMinor ?? 0) : 0;
   const cashbackMinor = draft.kind === 'expense' ? (draft.cashbackMinor ?? 0) : 0;
   requireExtras(draft.amountMinor, feeMinor, cashbackMinor);
+  return { flow, currency, categoryId, feeMinor, cashbackMinor };
+}
+
+/** Bitta gapda aytilgan bir nechta yozuv: hammasi saqlanadi yoki birortasi ham saqlanmaydi. */
+export async function saveCashEntries(db: Db, drafts: readonly CashEntryDraft[]): Promise<void> {
+  const ready: NewEntry[] = [];
+  for (const [index, draft] of drafts.entries()) {
+    try {
+      ready.push({ ...draft, ...(await checkCashEntry(db, draft)) });
+    } catch (error) {
+      throw error instanceof UserError ? new UserError(`${draft.item.trim() || `${index + 1}-yozuv`}: ${error.message}`) : error;
+    }
+  }
+  await write(db, async () => {
+    for (const entry of ready) await insertEntry(db, entry);
+  });
+}
+
+export async function saveCashEntry(db: Db, draft: CashEntryDraft): Promise<void> {
+  const { flow, currency, categoryId, feeMinor, cashbackMinor } = await checkCashEntry(db, draft);
   if (draft.id === null) {
     await write(db, async () => {
       await insertEntry(db, { ...draft, flow, currency, categoryId, feeMinor, cashbackMinor });

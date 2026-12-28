@@ -8,6 +8,8 @@ import { Txt } from './txt';
 interface KeypadProps {
   onKey: (key: AmountKey) => void;
   onSave: () => void;
+  /** Berilsa, saqlash o'rnida mikrofon turadi: summa hali yo'q, saqlaydigan narsa ham yo'q */
+  onMic?: () => void;
   pending: boolean;
 }
 
@@ -43,7 +45,7 @@ function Key({ label, onPress, background = colors.surface, color = colors.label
   );
 }
 
-export function Keypad({ onKey, onSave, pending }: KeypadProps) {
+export function Keypad({ onKey, onSave, onMic, pending }: KeypadProps) {
   const keyFor = (key: AmountKey): ReactNode => {
     if (key === 'delete') {
       return (
@@ -62,8 +64,8 @@ export function Keypad({ onKey, onSave, pending }: KeypadProps) {
       ))}
       <View style={{ flexDirection: 'row', gap: 7 }}>
         {(['000', '0', ','] as const).map(keyFor)}
-        <Key label="Saqlash" background={colors.blue} onPress={onSave}>
-          {pending ? <ActivityIndicator color={colors.surface} /> : <Icon name="check" size={26} color={colors.surface} stroke={2.6} />}
+        <Key label={onMic ? 'Ovoz bilan yozish' : 'Saqlash'} background={colors.blue} onPress={onMic ?? onSave}>
+          {pending ? <ActivityIndicator color={colors.surface} /> : <Icon name={onMic ? 'mic' : 'check'} size={26} color={colors.surface} stroke={2.6} />}
         </Key>
       </View>
     </View>

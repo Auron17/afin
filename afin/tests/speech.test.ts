@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { CATEGORY_SEEDS } from '@/db/seed';
-import { parseSpeech, usualSpelling, type SpokenEntry } from '@/domain/speech';
-import type { Currency, Wallet, WalletKind } from '@/domain/types';
+import { guessCategory } from '@/domain/category-guess';
+import { parseSpeech, parseSpeechAll, usualSpelling, type SpokenEntry } from '@/domain/speech';
+import type { Category, Currency, Wallet, WalletKind } from '@/domain/types';
+import { seedCategoryId } from '@/services/category-service';
+
+const CATEGORIES: Category[] = CATEGORY_SEEDS.map(({ from, to, ...seed }) => ({ ...seed, colorFrom: from, colorTo: to, monthlyLimitMinor: null, deleted: false }));
 
 const TODAY = '2026-12-27';
 const parse = (text: string, people: string[] = []): SpokenEntry => parseSpeech(text, TODAY, people);
@@ -103,7 +107,8 @@ describe('ovozdagi toifa, izoh va sana', () => {
   ])('%s', (text, item, category) => {
     const spoken = parse(text);
     expect(spoken.item).toBe(item);
-    expect(spoken.category === null ? null : CATEGORY_SEEDS[spoken.category - 1]?.name).toBe(category);
+    const id = guessCategory(spoken.item, CATEGORIES, [], seedCategoryId);
+    expect(CATEGORIES.find((one) => one.id === id)?.name ?? null).toBe(category);
   });
   it('sana', () => {
     expect(parse('kecha taksiga 20 ming').date).toBe('2026-12-26');
@@ -192,4 +197,45 @@ describe('ovozdagi hamyon', () => {
     expect(spoken("kartaga 100000 so'm soldim").mode).toBe('transfer');
     expect(spoken("kartadan gazga 100000 so'm soldim").mode).toBe('expense');
   });
+});
+
+describe('bitta gapda bir nechta yozuv', () => {
+  const wallet = (id: string, name: string, kind: WalletKind): Wallet => ({ id, name, kind, currency: 'UZS', openingMinor: 0 });
+  const WALLETS = [wallet('n', 'Naqd', 'cash'), wallet('k', 'Karta', 'card')];
+  const all = (text: string): SpokenEntry[] => parseSpeechAll(text, TODAY, [], WALLETS);
+  const short = (text: string): string[] => all(text).map((one) => `${one.item} ${one.amount}`);
+
+  it.each<[string, string[]]>([
+    ["bozorga ikki yuz qirq ming, taksiga o'ttiz ming", ['Bozor 240000', 'Taksi 30000']],
+    ['240 ming bozorga 30 ming taksiga berdim', ['Bozor 240000', 'Taksi 30000']],
+    ["taksiga 15 ming berdim obedga 40 ming to'ladim", ['Taksi 15000', 'Obed 40000']],
+    ["bozorga 50.000 so'm, taksiga 20.000 so'm, nonga 8.000 so'm", ['Bozor 50000', 'Taksi 20000', 'Non 8000']],
+    ["ikkita nonga sakkiz ming, go'shtga 300 ming", ['Ikkita non 8000', 'Goʻsht 300000']],
+    // Bo'linmaydi: miqdor, komissiya, tuzatish, narsasi aytilmagan summa, qarz
+    ["3 kilo go'shtga 270 ming", ['3 kilo goʻsht 270000']],
+    ["50 000 so'm keshbegi 500 so'm nonga", ['Non 50000']],
+    ['bozorga 100 ming 50 ming', ['Bozorga 50 ming 100000']],
+    ['Akmalga 200 ming qarz berdim, taksiga 20 ming', [' 200000']],
+  ])('%s', (text, expected) => expect(short(text)).toEqual(expected));
+
+  it('ishonchli boʻlinmasa, bir nechta summa borligi aytiladi', () => expect(all('bozorga 100 ming 50 ming')[0]?.several).toBe(true));
+  it('kirim va xarajat birga', () => expect(all('oylik 5 million tushdi bozorga 200 ming ketdi').map((one) => one.mode)).toEqual(['income', 'expense']));
+  it('hamyon keyingi yozuvlarga oʻtadi, gap oxirida aytilsa hammasiga', () => {
+    const wallets = (text: string): (string | null)[] => all(text).map((one) => one.walletId);
+    expect(wallets('kartadan bozorga 240 ming taksiga 30 ming naqd kofega 20 ming')).toEqual(['k', 'k', 'n']);
+    expect(wallets("bozorga 240 ming taksiga 30 ming kartadan to'ladim")).toEqual(['k', 'k']);
+    expect(wallets('bozorga 240 ming kartadan taksiga 30 ming')).toEqual([null, 'k']);
+  });
+  it('sana ham shunday', () => expect(all('kecha nonga 8 ming go\'shtga 120 ming berdim bugun taksiga 25 ming').map((one) => one.date)).toEqual(['2026-12-26', '2026-12-26', TODAY]));
+});
+
+describe('yonma-yon sonlar', () => {
+  it.each<[string, number, string]>([
+    ['kartadan gazga 50 ming 1% komissiya bilan', 50_000, '1%'],
+    ["gazga 100 ming 1000 so'm komissiya", 100_000, '1000'],
+    ['sakkiz ming uch kilo piyozga', 8_000, ''],
+    ["besh ming ellik so'm nonga", 5_050, ''],
+    ['5 ming 500 nonga', 5_500, ''],
+    ['bir million ikki yuz ming krossovkaga', 1_200_000, ''],
+  ])('%s', (text, amount, fee) => expect([parse(text).amount, parse(text).fee]).toEqual([amount, fee]));
 });

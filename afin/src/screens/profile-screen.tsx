@@ -146,9 +146,10 @@ export function ProfileScreen() {
       {state.session === undefined ? <LoadingState /> : state.session ? <Linked session={state.session} state={state} /> : <NotLinked {...state} />}
       <View style={{ marginTop: 28, gap: 8 }}>
         <Group>
+          <Row title="Toifalar va oylik chegara" height={52} accessory="forward" onPress={() => nav.navigate('Categories')} />
           <Row title="Oʻzgarishlar tarixi" height={52} accessory="forward" onPress={() => nav.navigate('Changes')} />
         </Group>
-        <Footnote>Oʻchirilgan va oʻzgartirilgan yozuvlar shu yerda saqlanadi.</Footnote>
+        <Footnote>Oʻchirilgan va oʻzgartirilgan yozuvlar oʻzgarishlar tarixida saqlanadi.</Footnote>
       </View>
       <View style={{ marginTop: 22, gap: 8 }}>
         <Group>

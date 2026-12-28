@@ -1,6 +1,8 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { CategoriesScreen } from '@/screens/categories-screen';
+import { CategoryFormScreen } from '@/screens/category-form-screen';
 import { ChangesScreen } from '@/screens/changes-screen';
 import { EntryScreen } from '@/screens/entry-screen';
 import { HistoryScreen } from '@/screens/history-screen';
@@ -44,6 +46,7 @@ export function RootNavigator() {
         <Stack.Screen name="Wallets" component={WalletsScreen} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="Changes" component={ChangesScreen} />
+        <Stack.Screen name="Categories" component={CategoriesScreen} />
         <Stack.Screen name="Debt" component={DebtScreen} />
         <Stack.Screen name="Loan" component={LoanScreen} />
         <Stack.Screen name="LoanSchedule" component={LoanScheduleScreen} />
@@ -51,6 +54,7 @@ export function RootNavigator() {
         <Stack.Screen name="Entry" component={EntryScreen} />
         <Stack.Screen name="Transfer" component={TransferScreen} />
         <Stack.Screen name="WalletForm" component={WalletFormScreen} />
+        <Stack.Screen name="CategoryForm" component={CategoryFormScreen} />
         <Stack.Screen name="Repay" component={RepayScreen} />
         <Stack.Screen name="LoanForm" component={LoanFormScreen} />
         <Stack.Screen name="LoanPayment" component={LoanPaymentScreen} />

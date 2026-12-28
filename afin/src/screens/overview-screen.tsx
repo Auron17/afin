@@ -1,16 +1,18 @@
 import { Pressable, View } from 'react-native';
 import { capitalize, daysInMonth, monthName, partsOf } from '@/domain/dates';
+import { isNearLimit, isOverLimit, limitLeft, type LimitState } from '@/domain/limit';
 import { formatAmount, formatMoney, formatShort } from '@/domain/money';
-import { useHideAmounts, useOverview } from '@/hooks/queries';
+import { useCategories, useHideAmounts, useLimits, useOverview } from '@/hooks/queries';
 import { useAction } from '@/hooks/use-action';
 import { useToday } from '@/hooks/use-today';
 import { useNav } from '@/navigation/types';
+import type { Category } from '@/domain/types';
 import type { Overview } from '@/services/overview-service';
 import { setHideAmounts } from '@/services/settings-service';
 import { useSync } from '@/sync/provider';
 import { GlassButton } from '@/ui/controls';
 import { DailyBars, monthTicks } from '@/ui/daily-bars';
-import { Icon } from '@/ui/icon';
+import { Icon, Tile } from '@/ui/icon';
 import type { IconName } from '@/ui/icon-paths';
 import { Header, Screen } from '@/ui/layout';
 import { Group, Row } from '@/ui/list';
@@ -44,13 +46,51 @@ function FlowCard({ icon, title, value, color, background }: FlowCardProps) {
   );
 }
 
+interface LimitCardProps {
+  limits: readonly LimitState[];
+  categories: readonly Category[];
+  hidden: boolean;
+}
+
+/** Chegarasiga yaqinlashgan yoki oshgan toifalar */
+function LimitCard({ limits, categories, hidden }: LimitCardProps) {
+  const nav = useNav();
+  const near = limits.filter(isNearLimit).flatMap((state) => {
+    const category = categories.find((one) => one.id === state.categoryId);
+    return category ? [{ state, category }] : [];
+  });
+  if (near.length === 0) return null;
+  return (
+    <View style={{ marginTop: 10 }}>
+      <Group inset={62}>
+        {near.map(({ state, category }) => (
+          <Row
+            key={category.id}
+            title={category.name}
+            subtitle={isOverLimit(state) ? 'Oylik chegaradan oshdi' : 'Oylik chegaraga yaqin'}
+            value={hidden ? HIDDEN : limitLeft(state)}
+            valueColor={isOverLimit(state) ? colors.red : colors.label}
+            valueWeight="500"
+            height={56}
+            icon={<Tile icon={category.icon} from={category.colorFrom} to={category.colorTo} size={34} />}
+            accessory="forward"
+            onPress={() => nav.navigate('CategoryForm', { id: category.id })}
+          />
+        ))}
+      </Group>
+    </View>
+  );
+}
+
 interface OverviewBodyProps {
   data: Overview;
+  limits: readonly LimitState[];
+  categories: readonly Category[];
   hidden: boolean;
   today: string;
 }
 
-function OverviewBody({ data, hidden, today }: OverviewBodyProps) {
+function OverviewBody({ data, limits, categories, hidden, today }: OverviewBodyProps) {
   const nav = useNav();
   const { UZS, USD } = data.totals;
   const show = (minor: number, signed = false): string => (hidden ? HIDDEN : formatAmount(minor, 'UZS', { signed }));
@@ -126,6 +166,8 @@ function OverviewBody({ data, hidden, today }: OverviewBodyProps) {
         )}
       </Pressable>
 
+      <LimitCard limits={limits} categories={categories} hidden={hidden} />
+
       <View style={{ marginTop: 10 }}>
         <Group>
           {UZS.owedToMeMinor > 0 ? <Row title="Menga qaytadi" value={show(UZS.owedToMeMinor, true)} valueColor={colors.green} valueWeight="500" height={46} accessory="forward" onPress={openDebts} /> : null}
@@ -147,6 +189,8 @@ export function OverviewScreen() {
   const today = useToday();
   const overview = useOverview();
   const hide = useHideAmounts();
+  const limits = useLimits();
+  const categories = useCategories();
   const { run } = useAction();
   const hidden = hide.data ?? false;
   return (
@@ -171,7 +215,7 @@ export function OverviewScreen() {
       />
       {overview.status === 'loading' || hide.status === 'loading' ? <LoadingState /> : null}
       {overview.status === 'error' ? <ErrorState message={overview.message} onRetry={overview.retry} /> : null}
-      {overview.status === 'success' && hide.status !== 'loading' ? <OverviewBody data={overview.data} hidden={hidden} today={today} /> : null}
+      {overview.status === 'success' && hide.status !== 'loading' ? <OverviewBody data={overview.data} limits={limits.data ?? []} categories={categories.data ?? []} hidden={hidden} today={today} /> : null}
     </Screen>
   );
 }

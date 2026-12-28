@@ -1,5 +1,5 @@
 import type { ReportPeriod } from '@/domain/report';
-import { listCategories } from '@/services/category-service';
+import { listCategories, listLearned, listLimits } from '@/services/category-service';
 import { listChanges } from '@/services/change-service';
 import { getDebt, listDebts, listPeople, listRepayments } from '@/services/debt-service';
 import { getEntry, listHistory, type HistoryFilter } from '@/services/entry-service';
@@ -13,11 +13,17 @@ import { useToday } from './use-today';
 
 export const useWallets = () => useQuery('wallets', listWallets);
 export const useCategories = () => useQuery('categories', listCategories);
+export const useLearned = () => useQuery('learned', listLearned);
 export const useHideAmounts = () => useQuery('hide-amounts', getHideAmounts);
 
 export function useOverview() {
   const today = useToday();
   return useQuery(`overview:${today}`, (db) => loadOverview(db, today));
+}
+
+export function useLimits() {
+  const today = useToday();
+  return useQuery(`limits:${today}`, (db) => listLimits(db, today));
 }
 
 export const useHistory = (filter: HistoryFilter, search: string) =>

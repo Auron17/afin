@@ -19,7 +19,9 @@ Ilova nomi faqat `app.json` dagi `expo.name` da turadi, do'konga chiqarishdan ol
 - `src/hooks`: ekranlar ma'lumotni faqat shu yerdan oladi
 - `src/ui`: umumiy qismlar. Shisha faqat `glass.tsx` orqali: iOS 26+ da haqiqiy Liquid Glass, `glass.web.tsx` brauzerdagi taqlidi. Shisha ustiga `opacity` qo'yilmaydi. `src/screens`: ekranlar. `src/navigation`: yo'llar
 - `modules/afin-speech`: ovozdan matnga (TinyASR, qurilmaning o'zida). iOS: `ios/`, dvigatel va model `ios/build-tinyasr.sh` bilan olinadi. Mini App: `web/`, WASM va modelni `afin-bot/build.sh` oladi. Ikkalasining qoidalari bir xil bo'lsin. Android ilovasi va Expo Go'da modul `null`, mikrofon tugmasi ko'rinmaydi
-- `src/domain/speech.ts`: aytilgan gapni summa, tur, toifa, odam va sanaga ajratadi. Ovoz faqat formani to'ldiradi, saqlashni odam bosadi
+- `src/domain/speech.ts`: aytilgan gapni summa, tur, odam, hamyon va sanaga ajratadi. `parseSpeechAll` bitta gapdagi bir nechta yozuvni bo'ladi, ishonchli bo'linmasa bitta yozuv qaytaradi. Ovoz faqat formani to'ldiradi, saqlashni odam bosadi
+- Yangi yozuvda o'ng pastdagi tugma vaziyatga qarab almashadi (+ → mikrofon → Tayyor → saqlash), bosh barmoq surilmasligi uchun. Asosiy amal tepaga qo'yilmaydi (egasi 2026-12-28 da tanlagan)
+- `src/domain/category-guess.ts`: izohdan toifani topadi: avval odamning oldingi yozuvlari, keyin toifa nomi, oxirida tayyor lug'at. Alohida o'rganish jadvali yo'q
 - `src/sync`: Telegram hisobi va tenglashtirish. Mini App ham shu kodning brauzer versiyasi (`index.web.tsx`), server va bot `../afin-bot` da. Yozuvlar qurilmada shifrlanadi (`cipher.ts`), kalit Mini App'da Telegram CloudStorage'dan olinadi (`session.web.ts`), telefonga ulash kodi bilan o'tadi. Kalit hech qachon serverga yuborilmaydi va logga yozilmaydi. Server qoidalari `afin-bot/tgcloud/endpoints/box.js` da. `erase.js` odamning serverdagi hamma yozuvini o'chiradi: shundan keyin hamma qurilma to'xtaydi, qayta yoqilsa yangi kalit yaratiladi. `rows` jadvali bo'sh, ishlatilmaydi
 - `src/preview`: namuna yozuvlar. Telefon ilovasiga kirmaydi
 
@@ -33,9 +35,10 @@ Ilova nomi faqat `app.json` dagi `expo.name` da turadi, do'konga chiqarishdan ol
 7. Hamma jadvalda UUID, `created_at`, `updated_at`, `deleted_at` bor. Yozuv qurilmadagi bazadan o'chirilmaydi, `deleted_at` qo'yiladi. Serverdagi nusxani esa odam butunlay o'chira oladi (`erase.js`).
 8. Tenglashadigan jadvaldagi har o'zgarish `updated_at` ni yangilaydi, aks holda ikkinchi qurilmaga bormaydi.
 9. Pul, qarz, kredit yoki hamyonni o'zgartiradigan yoki o'chiradigan har funksiya `change-service.ts` ga yozadi (Profil → O'zgarishlar tarixi). Tarix o'chirilmaydi.
-10. Baza o'zgarsa, `schema.ts` ga yangi migratsiya qo'shiladi, eskisi tahrirlanmaydi.
+10. O'chirilgan toifa faqat tanlovdan olinadi: eski yozuvlari tarix va hisobotda o'z nomi bilan qoladi (`listCategories` uni ham qaytaradi, tanlash uchun `isPickable`).
+11. Baza o'zgarsa, `schema.ts` ga yangi migratsiya qo'shiladi, eskisi tahrirlanmaydi.
 
-Rejadagi jadval nomlari: hamyon = wallets, yozuv = entries, toifa = categories, odam = people, qarz = debts, kredit = loans, kredit_tolov = loan_payments, xulosa = findings. `lugat` toifalash usuli tanlangach qo'shiladi.
+Rejadagi jadval nomlari: hamyon = wallets, yozuv = entries, toifa = categories, odam = people, qarz = debts, kredit = loans, kredit_tolov = loan_payments, xulosa = findings. `lugat` jadvali kerak bo'lmadi: ilova yozuvlarning o'zidan o'rganadi.
 
 ## Kod qoidalari
 - `any` yo'q. Faqat funksional komponentlar, props uchun interface
@@ -48,7 +51,6 @@ Rejadagi jadval nomlari: hamyon = wallets, yozuv = entries, toifa = categories, 
 ## Egasi hali hal qilmagan
 - Odamning Telegram CloudStorage'i o'chsa va telefoni ham ulanmagan bo'lsa, serverdagi yozuvlarni hech kim ocha olmaydi. Zaxira kalit yo'q
 - Telegram kirish belgisining muddati yozilmagan. Eskirsa, telefon qayta ulanadi
-- Internetsiz toifalash: o'rganadigan lug'at yoki telefondagi kichik model. Hozir ovozda oddiy so'z ro'yxati (`speech.ts`), qo'lda yozishda toifa tanlanadi
 - TinyASR muallifidan App Store uchun yozma ruxsat so'rash. Kod ochiq (GPL-3.0-or-later, egasi 2026-12-27 da tanlagan), lekin App Store shartlari GPL bilan zid bo'lishi mumkin
 - Dizayndagi “Eslatma qoʻyish” tugmasi va ovozli birinchi ochilish ekrani hali qilinmagan
 - Ovoz sinovda (2026-12-27 dan): haqiqiy aytilgan summalarda aniqligi yetishini egasi tekshiradi. Ovoz modeli GPL-3.0, shuning uchun tarqatilgan har versiyaning kodi repo'da bo'lishi shart

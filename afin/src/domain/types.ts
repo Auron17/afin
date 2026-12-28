@@ -25,6 +25,8 @@ export interface Category {
   colorTo: string;
   nature: CategoryNature;
   monthlyLimitMinor: number | null;
+  /** Tanlovdan olingan, lekin eski yozuvlarda ko'rinadi */
+  deleted: boolean;
 }
 
 export type EntryKind = 'income' | 'expense' | 'transfer' | 'debt' | 'loan';
